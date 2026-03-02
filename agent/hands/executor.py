@@ -1,0 +1,142 @@
+"""Unified action executor — dispatches Action models to the correct handler."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from agent.config import HandsConfig
+from agent.hands.app_control import AppController
+from agent.hands.applescript import AppleScriptBridge
+from agent.hands.clipboard import ClipboardManager
+from agent.hands.keyboard import KeyboardController
+from agent.hands.mouse import MouseController
+from agent.models import Action, ActionResult, ActionType
+
+logger = logging.getLogger(__name__)
+
+
+class ActionExecutor:
+    """Execute Action models by dispatching to the appropriate handler."""
+
+    def __init__(
+        self,
+        mouse: MouseController | None = None,
+        keyboard: KeyboardController | None = None,
+        app_control: AppController | None = None,
+        applescript: AppleScriptBridge | None = None,
+        clipboard: ClipboardManager | None = None,
+        config: HandsConfig | None = None,
+    ):
+        self._config = config or HandsConfig()
+        self.mouse = mouse or MouseController(self._config)
+        self.keyboard = keyboard or KeyboardController(self._config)
+        self.app_control = app_control or AppController()
+        self.applescript = applescript or AppleScriptBridge()
+        self.clipboard = clipboard or ClipboardManager()
+
+    async def execute(self, action: Action) -> ActionResult:
+        """Execute a single action and return the result."""
+        try:
+            handler = self._get_handler(action.type)
+            await handler(action.params)
+            return ActionResult(success=True)
+        except Exception as e:
+            logger.error("Action %s failed: %s", action.type, e)
+            return ActionResult(success=False, error=str(e))
+
+    def _get_handler(self, action_type: ActionType):
+        handlers = {
+            ActionType.CLICK: self._handle_click,
+            ActionType.CLICK_ELEMENT: self._handle_click_element,
+            ActionType.TYPE_TEXT: self._handle_type_text,
+            ActionType.HOTKEY: self._handle_hotkey,
+            ActionType.ACTIVATE_APP: self._handle_activate_app,
+            ActionType.OPEN_APP: self._handle_open_app,
+            ActionType.CLOSE_WINDOW: self._handle_close_window,
+            ActionType.SCROLL: self._handle_scroll,
+            ActionType.WAIT_FOR_ELEMENT: self._handle_wait_for_element,
+            ActionType.WAIT: self._handle_wait,
+            ActionType.SCREENSHOT: self._handle_screenshot,
+            ActionType.DRAG: self._handle_drag,
+            ActionType.MENU_SELECT: self._handle_menu_select,
+            ActionType.SPOTLIGHT_SEARCH: self._handle_spotlight_search,
+        }
+        handler = handlers.get(action_type)
+        if not handler:
+            raise ValueError(f"Unknown action type: {action_type}")
+        return handler
+
+    async def _handle_click(self, params: dict) -> None:
+        x, y = params["x"], params["y"]
+        button = params.get("button", "left")
+        count = params.get("count", 1)
+        self.mouse.click(x, y, button=button, count=count)
+
+    async def _handle_click_element(self, params: dict) -> None:
+        # Element clicking will be resolved by the orchestrator using the AX tree
+        # to find coordinates. For now, raise if no x/y.
+        if "x" in params and "y" in params:
+            self.mouse.click(params["x"], params["y"])
+        else:
+            raise ValueError("click_element requires x/y after resolution by orchestrator")
+
+    async def _handle_type_text(self, params: dict) -> None:
+        text = params["text"]
+        interval = params.get("interval_ms")
+        await self.keyboard.type_text(text, interval_ms=interval)
+
+    async def _handle_hotkey(self, params: dict) -> None:
+        keys = params["keys"]
+        self.keyboard.hotkey(*keys)
+
+    async def _handle_activate_app(self, params: dict) -> None:
+        self.app_control.activate_app(params["app_name"])
+
+    async def _handle_open_app(self, params: dict) -> None:
+        self.app_control.open_app(params["app_name"])
+
+    async def _handle_close_window(self, params: dict) -> None:
+        app_name = params["app_name"]
+        window_title = params.get("window_title")
+        await self.app_control.close_window(app_name, window_title)
+
+    async def _handle_scroll(self, params: dict) -> None:
+        x, y = params.get("x", 0), params.get("y", 0)
+        delta_x = params.get("delta_x", 0)
+        delta_y = params.get("delta_y", 0)
+        self.mouse.scroll(x, y, delta_x=delta_x, delta_y=delta_y)
+
+    async def _handle_wait_for_element(self, params: dict) -> None:
+        # This will be implemented with the Eyes subsystem for polling
+        timeout = params.get("timeout_ms", 5000)
+        await asyncio.sleep(timeout / 1000.0)
+
+    async def _handle_wait(self, params: dict) -> None:
+        duration = params.get("duration_ms", 1000)
+        await asyncio.sleep(duration / 1000.0)
+
+    async def _handle_screenshot(self, params: dict) -> None:
+        # Screenshot capture is handled by Eyes; this is a no-op action marker
+        pass
+
+    async def _handle_drag(self, params: dict) -> None:
+        await self.mouse.drag(
+            params["from_x"], params["from_y"],
+            params["to_x"], params["to_y"],
+            duration_ms=params.get("duration_ms", 500),
+        )
+
+    async def _handle_menu_select(self, params: dict) -> None:
+        await self.applescript.menu_select(params["app_name"], params["menu_path"])
+
+    async def _handle_spotlight_search(self, params: dict) -> None:
+        query = params["query"]
+        # Open Spotlight
+        self.keyboard.hotkey("cmd", "space")
+        await asyncio.sleep(0.3)
+        # Type the query
+        await self.keyboard.type_text(query)
+        await asyncio.sleep(0.5)
+        # Press Enter to launch top result
+        self.keyboard.press_key("return")
