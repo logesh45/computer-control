@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "computer-control"
+version = "0.1.0"
+description = "AI agent that controls macOS through chat commands and screen understanding"
+requires-python = ">=3.11"
+dependencies = [
+    # macOS native APIs
+    "pyobjc-framework-Quartz>=12.0",
+    "pyobjc-framework-ApplicationServices>=12.0",
+    "pyobjc-framework-Vision>=12.0",
+    "pyobjc-framework-Cocoa>=12.0",
+    "pyobjc-framework-ScreenCaptureKit>=12.0",
+    # Chat UI
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "websockets>=14.0",
+    # LLM providers
+    "google-genai>=1.0.0",
+    "anthropic>=0.42.0",
+    "openai>=1.60.0",
+    # Data & config
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "pyyaml>=6.0",
+    "aiosqlite>=0.21.0",
+    # Vision & image processing
+    "opencv-python-headless>=4.10.0",
+    "Pillow>=11.0.0",
+    # UI feedback
+    "rumps>=0.4.0",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.25.0",
+    "httpx>=0.28.0",
+    "ruff>=0.9.0",
+]
+
+[project.scripts]
+agent-ctl = "agent.main:main"
+
+[tool.setuptools.packages.find]
+include = ["agent*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
