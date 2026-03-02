@@ -1,0 +1,26 @@
+{
+  "apps": [
+    {"name": "Safari", "bundle_id": "com.apple.Safari", "aliases": ["safari browser"]},
+    {"name": "Google Chrome", "bundle_id": "com.google.Chrome", "aliases": ["chrome", "browser"]},
+    {"name": "Firefox", "bundle_id": "org.mozilla.firefox", "aliases": ["ff"]},
+    {"name": "Finder", "bundle_id": "com.apple.finder", "aliases": ["files"]},
+    {"name": "Terminal", "bundle_id": "com.apple.Terminal", "aliases": ["term", "shell"]},
+    {"name": "iTerm2", "bundle_id": "com.googlecode.iterm2", "aliases": ["iterm"]},
+    {"name": "Visual Studio Code", "bundle_id": "com.microsoft.VSCode", "aliases": ["vscode", "vs code", "code"]},
+    {"name": "Cursor", "bundle_id": "com.todesktop.230313mzl4w4u92", "aliases": ["cursor editor"]},
+    {"name": "Slack", "bundle_id": "com.tinyspeck.slackmacgap", "aliases": []},
+    {"name": "Discord", "bundle_id": "com.hnc.Discord", "aliases": []},
+    {"name": "Messages", "bundle_id": "com.apple.MobileSMS", "aliases": ["imessage", "texts"]},
+    {"name": "Mail", "bundle_id": "com.apple.mail", "aliases": ["email", "apple mail"]},
+    {"name": "Notes", "bundle_id": "com.apple.Notes", "aliases": ["apple notes"]},
+    {"name": "Calendar", "bundle_id": "com.apple.iCal", "aliases": ["ical"]},
+    {"name": "Reminders", "bundle_id": "com.apple.reminders", "aliases": []},
+    {"name": "System Settings", "bundle_id": "com.apple.systempreferences", "aliases": ["settings", "preferences", "system preferences"]},
+    {"name": "Activity Monitor", "bundle_id": "com.apple.ActivityMonitor", "aliases": ["task manager"]},
+    {"name": "TextEdit", "bundle_id": "com.apple.TextEdit", "aliases": ["text editor", "notepad"]},
+    {"name": "Preview", "bundle_id": "com.apple.Preview", "aliases": ["image viewer"]},
+    {"name": "Spotify", "bundle_id": "com.spotify.client", "aliases": ["music"]},
+    {"name": "Telegram", "bundle_id": "ru.keepcoder.Telegram", "aliases": ["tg"]},
+    {"name": "WhatsApp", "bundle_id": "net.whatsapp.WhatsApp", "aliases": []}
+  ]
+}

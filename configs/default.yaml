@@ -1,0 +1,65 @@
+agent:
+  name: "Desktop Agent"
+  version: "0.1.0"
+
+  chat:
+    mode: "web"
+    web:
+      host: "127.0.0.1"
+      port: 8420
+    terminal:
+      prompt_symbol: ">"
+      show_timestamps: true
+      max_history: 100
+    focus_hotkey: "ctrl+opt+a"
+
+  eyes:
+    capture:
+      fps_idle: 1.0
+      fps_active: 5.0
+      fps_user_active: 0.2
+      display: "main"
+    ocr:
+      engine: "apple_vision"
+      languages: ["en"]
+    change_detection:
+      threshold: 0.05
+    privacy_zones: []
+
+  brain:
+    llm:
+      provider: "gemini"
+      model: "gemini-2.5-pro"
+      temperature: 0.2
+      max_tokens: 4096
+    context_window_size: 20
+    confirmation_required:
+      - "delete"
+      - "send"
+      - "close_unsaved"
+      - "shutdown"
+      - "install"
+
+  hands:
+    typing_speed_ms: 50
+    max_actions_per_second: 20
+    retry_count: 3
+    retry_backoff_ms: 500
+    coordinate_bounds: {}
+
+  feedback:
+    menu_bar:
+      enabled: true
+    inline_screenshots: true
+    progress_updates: true
+
+  memory:
+    action_log:
+      db_path: "~/.agent/actions.db"
+      screenshot_before_after: true
+      retention_days: 30
+
+  safety:
+    kill_switch_hotkey: "cmd+shift+escape"
+    physical_input_timeout_ms: 3000
+    daily_api_cost_cap_usd: 5.0
