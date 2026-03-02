@@ -10,6 +10,5 @@ build
 .vscode
 
 usb-ble-mouse/hog_mouse/build
-usb-ble-mouse/pico-sdk
 
 ~/.agent/
