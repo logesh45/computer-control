@@ -32,6 +32,8 @@ class ChatConfig(BaseModel):
 
 
 class CaptureConfig(BaseModel):
+    method: str = "screen"  # "screen" or "camera"
+    camera_index: int = 0
     fps_idle: float = 1.0
     fps_active: float = 5.0
     fps_user_active: float = 0.2
@@ -59,6 +61,8 @@ class LLMConfig(BaseModel):
     model: str = "gemini-2.5-pro"
     temperature: float = 0.2
     max_tokens: int = 4096
+    project_id: str | None = None
+    location: str = "us-central1"
 
 
 class BrainConfig(BaseModel):

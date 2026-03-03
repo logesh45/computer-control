@@ -15,6 +15,8 @@ agent:
 
   eyes:
     capture:
+      method: "camera"
+      camera_index: 1
       fps_idle: 1.0
       fps_active: 5.0
       fps_user_active: 0.2
@@ -29,9 +31,11 @@ agent:
   brain:
     llm:
       provider: "gemini"
-      model: "gemini-2.5-pro"
+      model: "gemini-2.5-flash"
       temperature: 0.2
-      max_tokens: 4096
+      max_tokens: 8192
+      project_id: "onboarding-ai-487500"
+      location: "global"
     context_window_size: 20
     confirmation_required:
       - "delete"

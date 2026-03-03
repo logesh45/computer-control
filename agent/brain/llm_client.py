@@ -57,14 +57,22 @@ class GeminiClient(LLMClient):
         if self._client is None:
             from google import genai
 
-            api_key = get_api_key(account="gemini-api-key")
-            if not api_key:
-                raise RuntimeError(
-                    "Gemini API key not found. Store it with:\n"
-                    "  security add-generic-password -s computer-control-agent "
-                    "-a gemini-api-key -w 'YOUR_KEY'"
+            if self._config.llm.project_id:
+                # Use Vertex AI with Application Default Credentials
+                self._client = genai.Client(
+                    vertexai=True,
+                    project=self._config.llm.project_id,
+                    location=self._config.llm.location,
                 )
-            self._client = genai.Client(api_key=api_key)
+            else:
+                api_key = get_api_key(account="gemini-api-key")
+                if not api_key:
+                    raise RuntimeError(
+                        "Gemini API key not found. Store it with:\n"
+                        "  security add-generic-password -s computer-control-agent "
+                        "-a gemini-api-key -w 'YOUR_KEY'"
+                    )
+                self._client = genai.Client(api_key=api_key)
         return self._client
 
     async def generate(
