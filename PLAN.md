@@ -1,216 +1,379 @@
-# Phase 0 Implementation Plan: macOS Computer Control Agent
+# Phase 1 Implementation Plan: Pico HID Relay — Combined Mouse + Keyboard
 
 ## Context
 
-This project builds an AI agent that controls macOS through a web chat interface, screen understanding, and native automation APIs. The user types instructions in a web chat, the agent watches the screen, plans actions via a multimodal LLM, and executes them. No Phase 0 code exists yet — we're building from scratch, targeting the full Phase 0 scope (AC-01 through AC-08).
+Phase 0 delivered a fully working local macOS agent (camera_index=1 already reads the HDMI
+capture card). Phase 1 adds the **actuation bridge**: the agent sends mouse/keyboard commands
+over USB serial to a Raspberry Pi Pico 2W, which fires them as BLE HID events to the
+air-gapped target machine.
 
-**Key decisions:**
-- **Chat UI:** Web-first (FastAPI + WebSocket + HTML/JS)
-- **LLM:** Pluggable provider abstraction (Gemini default, swappable to Claude/GPT-4o)
-- **Existing work:** `usb-ble-mouse/` has a working Pico 2W BLE relay (Phase 1-2 hardware, not needed here)
+**Decisions locked in:**
+- Firmware: C / BTstack (CircuitPython and MicroPython lack Pico 2W BLE support)
+- BLE identity: single device, name = **"Apple Wireless Keyboard"**, combined HID descriptor
+  (mouse Report ID 1 + keyboard Report ID 2)
+- The existing paired device name changes — one re-pair on the target machine required
+- Serial protocol: binary, fixed-length packets over USB CDC (stdio_usb)
 
----
-
-## Milestone 1: Foundation — Models, Config, State Machine, Memory
-
-Everything depends on shared types and configuration. Build these first.
-
-### Files (14 files)
-
-| File | Purpose |
-|---|---|
-| `pyproject.toml` | Dependencies, entry point `agent-ctl = "agent.main:main"` |
-| `agent/__init__.py` | Package marker |
-| `agent/models.py` | Shared Pydantic models: `Action`, `ActionPlan`, `ScreenContext`, `WindowInfo`, `UIElement`, `UserIntent` enum, `ActionType` enum, `ActionResult` |
-| `agent/config.py` | Pydantic `BaseSettings` loader from `configs/default.yaml`, API key from macOS Keychain via `security` CLI |
-| `agent/state/__init__.py` | Exports |
-| `agent/state/machine.py` | `AgentState` enum (STOPPED/IDLE/PROCESSING/PLANNING/CONFIRMING/EXECUTING/VERIFYING/ERROR/USER_ACTIVE), `StateMachine` with thread-safe transitions and `force_stop()` |
-| `agent/memory/__init__.py` | Exports |
-| `agent/memory/context.py` | `ConversationBuffer` — rolling deque of last 20 turns |
-| `agent/memory/action_log.py` | `ActionLogger` — async SQLite via `aiosqlite`, stores actions with before/after screenshots |
-| `agent/memory/app_registry.py` | `AppRegistry` — loads `configs/apps.json`, fuzzy matching ("VS Code" → `com.microsoft.VSCode`) |
-| `configs/default.yaml` | Full default config from requirements Appendix C |
-| `configs/apps.json` | ~20 common macOS apps with bundle IDs |
-| `scripts/setup_permissions.sh` | Check Accessibility, Screen Recording, Automation permissions |
-| `tests/test_foundation.py` | Tests for config, state machine, models, memory |
-
-### Key details
-- State machine transition table enforces the exact rules from spec section 4.5
-- `StateMachine` uses `threading.Lock` — kill switch runs on separate thread
-- Config reads API key via `subprocess.run(["security", "find-generic-password", "-s", "computer-control-agent", "-a", "gemini-api-key", "-w"])`
-
-### Risk: Python 3.14 compatibility
-The venv uses Python 3.14.3. pyobjc may not have wheels for 3.14. **First action:** test `pip install pyobjc-framework-Quartz` in current venv. If it fails, create a new venv with Python 3.12.
+**Current state:**
+- `usb-ble-mouse/hog_mouse/` builds and produces `hog_mouse.uf2` (mouse-only, paired,
+  tested — move + click confirmed working)
+- `agent/hands/executor.py` dispatches all actions via CGEvent (local Mac only)
+- No `pico_relay.py` exists yet
 
 ---
 
-## Milestone 2: The Hands — Input Injection Engine
+## Serial Protocol (Mac → Pico, over USB CDC)
 
-Pure output subsystem — no dependency on Eyes or Brain. Can test immediately.
+All packets are sent as raw bytes. The Pico reads 1 type byte, then a fixed number of
+payload bytes determined by the type.
 
-### Files (7 files)
+| Type | Payload | Total | Meaning |
+|------|---------|-------|---------|
+| `0x01` | `dx:i8 dy:i8 wheel:i8 buttons:u8` | 5 bytes | Mouse report |
+| `0x02` | `modifier:u8 keycode:u8` | 3 bytes | Key down (held until 0x03) |
+| `0x03` | _(none)_ | 1 byte | Release all keys |
 
-| File | Purpose |
-|---|---|
-| `agent/hands/__init__.py` | Exports `ActionExecutor` |
-| `agent/hands/mouse.py` | `MouseController` — CGEvent mouse injection. Methods: `move_to`, `click`, `double_click`, `right_click`, `drag`, `scroll`. Coordinate validation against `CGDisplayBounds`. Rate limiting (20/sec). Retina-aware (CGEvent uses points, not pixels). |
-| `agent/hands/keyboard.py` | `KeyboardController` — CGEvent keyboard injection. Internal keycode map (US QWERTY). Methods: `press_key`, `hotkey(*keys)`, `type_text(text, interval_ms=50)`. Uses `CGEventKeyboardSetUnicodeString` for Unicode. |
-| `agent/hands/app_control.py` | `AppController` — NSWorkspace. Methods: `activate_app`, `open_app`, `close_window`, `get_running_apps`, `get_frontmost_app`. Uses `NSRunningApplication.activateWithOptions_()`. |
-| `agent/hands/applescript.py` | `AppleScriptBridge` — async `osascript` execution. `menu_select(app, menu_path)` generates System Events AppleScript. |
-| `agent/hands/clipboard.py` | `ClipboardManager` — NSPasteboard read/write/clear. |
-| `agent/hands/executor.py` | `ActionExecutor` — dispatches `Action` models to the correct handler. Handles `spotlight_search` as a composed sequence (Cmd+Space + type). Global rate limiting. |
-
-### Key details
-- Coordinate space: CGEvent works in **points** (logical), not physical pixels. A 3456x2234 Retina display is 1728x1117 in points. `CGDisplayBounds` returns points.
-- Keycode map: Use Carbon `kVK_*` constants or hardcode US QWERTY map
-- `type_text` uses `CGEventKeyboardSetUnicodeString` per character with configurable inter-key delay
+- `dx`/`dy`: signed int8, range −127 to +127. Python chunks large moves into multiple packets.
+- `buttons`: bitmask — bit 0 = left, bit 1 = right, bit 2 = middle.
+- `modifier`: USB HID modifier bitmask — bit 0 = L-Ctrl, bit 1 = L-Shift, bit 2 = L-Alt,
+  bit 3 = L-GUI (⌘/Win), bits 4–7 = right-side equivalents.
+- `keycode`: USB HID keycode (0x04 = 'a' … 0x1D = 'z', 0x28 = Enter, etc.)
 
 ---
 
-## Milestone 3: The Eyes — Screen Perception Pipeline
+## Milestone 1: Firmware — Rename + Combined HID + Serial Protocol
 
-Pure input subsystem — captures screen state into `ScreenContext` model.
+Replace the demo stdin interface with the binary serial protocol, add keyboard HID, and
+change the BLE device name.
 
-### Files (7 files)
+### Files
 
-| File | Purpose |
-|---|---|
-| `agent/eyes/__init__.py` | Exports `ScreenPerception` |
-| `agent/eyes/screen_capture.py` | `ScreenCapture` — Primary: `CGWindowListCreateImage` (simpler). Fallback: ScreenCaptureKit if needed later. Methods: `capture_full_screen()`, `capture_window(window_id)`, `capture_region(x,y,w,h)`. Returns PNG bytes. |
-| `agent/eyes/window_manager.py` | `WindowManager` — `CGWindowListCopyWindowInfo`. Returns `list[WindowInfo]`. Filters system UI windows. |
-| `agent/eyes/ocr.py` | `OCREngine` — Apple Vision `VNRecognizeTextRequest`. Returns `[{"text", "bounding_box", "confidence"}]`. **Flips Y-axis** from Vision's bottom-left origin. Caches by frame hash. Runs in `asyncio.to_thread()`. |
-| `agent/eyes/ax_tree.py` | `AccessibilityTree` — `AXUIElementCreateApplication(pid)`. Recursive traversal with depth limit (5) and element limit (200). Returns `list[UIElement]`. |
-| `agent/eyes/change_detector.py` | `ChangeDetector` — OpenCV `cv2.absdiff` + threshold. `has_significant_change(frame_a, frame_b, threshold=0.05)`. `get_changed_regions()` returns bounding rects. |
-| `agent/eyes/perception.py` | `ScreenPerception` — combines all components. `capture_context()` runs capture + OCR + windows + AX tree concurrently via `asyncio.gather`. |
+| File | Action | Purpose |
+|------|--------|---------|
+| `usb-ble-mouse/hog_mouse/hid_descriptor.h` | **Create** | Combined HID report descriptor byte array (mouse Report ID 1 + keyboard Report ID 2) |
+| `usb-ble-mouse/hog_mouse/hid_relay.h` | **Create** | Public interface: `void btstack_main(void);` |
+| `usb-ble-mouse/hog_mouse/hid_relay.c` | **Create** | Full BTstack implementation (see details below) |
+| `usb-ble-mouse/hog_mouse/CMakeLists.txt` | **Modify** | Replace `hog_mouse_demo.c` with `hid_relay.c`; remove `.gatt` generation; keep `pico_enable_stdio_usb(hog_mouse 1)` |
 
-### Key details
-- Start with `CGWindowListCreateImage` (synchronous, simple). Add ScreenCaptureKit later if needed.
-- Vision OCR: normalized coords (0-1), bottom-left origin. Convert: `screen_y = height * (1.0 - obs.origin.y - obs.size.height)`
-- AX tree depth/element limits critical — Electron apps (Slack, VS Code) have enormous trees
+### `hid_descriptor.h` — combined descriptor
 
----
+```c
+static const uint8_t hid_descriptor[] = {
+    // === Mouse (Report ID 1) ===
+    0x05, 0x01,  // Usage Page (Generic Desktop)
+    0x09, 0x02,  // Usage (Mouse)
+    0xA1, 0x01,  // Collection (Application)
+    0x85, 0x01,  //   Report ID (1)
+    0x09, 0x01,  //   Usage (Pointer)
+    0xA1, 0x00,  //   Collection (Physical)
+    // Buttons (3 bits)
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x03,
+    0x15, 0x00, 0x25, 0x01,
+    0x95, 0x03, 0x75, 0x01, 0x81, 0x02,
+    // Padding (5 bits)
+    0x95, 0x01, 0x75, 0x05, 0x81, 0x03,
+    // X, Y, Wheel (3 × int8)
+    0x05, 0x01,
+    0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
+    0x15, 0x81, 0x25, 0x7F,
+    0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+    0xC0, 0xC0,  // End Collections
 
-## Milestone 4: The Brain — LLM Client, Planner, Safety Guard
-
-The intelligence layer. Pluggable LLM abstraction is built here.
-
-### Files (6 files)
-
-| File | Purpose |
-|---|---|
-| `agent/brain/__init__.py` | Exports |
-| `agent/brain/llm_client.py` | Abstract `LLMClient` base class + `GeminiClient`, `ClaudeClient`, `OpenAIClient` implementations. Factory: `create_llm_client(config)`. Methods: `generate()`, `generate_structured()`, `estimate_cost()`. |
-| `agent/brain/prompts.py` | `SYSTEM_PROMPT` from spec 4.3.3. `format_user_turn()` composes multimodal message (screenshot + OCR + AX tree + windows + user text + history). Crops screenshot to active window. |
-| `agent/brain/intent_classifier.py` | `IntentClassifier` — rule-based. Maps to `UserIntent` enum. Handles slash commands `/stop`, `/status`, `/history`, `/clear`, `/help`. |
-| `agent/brain/safety_guard.py` | `SafetyGuard` — validates action plans. Coordinate bounds check, destructive action detection (sets `needs_confirmation=true`), action count limit (>50 = hallucination), loop detection. |
-| `agent/brain/action_planner.py` | `ActionPlanner` — composes prompt, calls LLM, parses `ActionPlan`. `replan()` for error recovery. Fallback: raw JSON parsing if structured output fails. |
-
-### Key details
-- LLM client abstraction: `generate_structured()` tries native structured output first, falls back to raw text + `json.loads()` + Pydantic validation
-- Screenshots resized to max 1920x1080, compressed as JPEG quality=80 before sending
-- Privacy zones from config are applied (black rectangles) before sending to API
-- Daily cost tracking with warning at `daily_api_cost_cap_usd`
-
----
-
-## Milestone 5: The Chat UI — Web Interface
-
-FastAPI + WebSocket + lightweight frontend.
-
-### Files (5 files)
-
-| File | Purpose |
-|---|---|
-| `agent/chat/__init__.py` | Exports |
-| `agent/chat/web_ui.py` | FastAPI app. `GET /` serves HTML. `WebSocket /ws` for bidirectional streaming. Protocol: `{type, content, ...}` JSON messages (message, cancel, status, progress, response, confirm, error). |
-| `agent/chat/input_parser.py` | `InputParser` — combines intent classification + slash command detection. |
-| `web/index.html` | Chat UI — message list, input field, status bar, confirmation dialogs, inline screenshot thumbnails. Dark theme. |
-| `web/style.css` + `web/app.js` | Styling (dark theme, status colors) + WebSocket client (reconnection, markdown rendering, command history, Escape to cancel). |
-
-### WebSocket protocol
-```
-Client → Server: {"type": "message", "content": "open Safari"}
-Client → Server: {"type": "cancel"}
-Client → Server: {"type": "confirm_response", "plan_id": "...", "approved": true}
-Server → Client: {"type": "status", "state": "PLANNING", "message": "..."}
-Server → Client: {"type": "progress", "step": 2, "total": 5, "action": "..."}
-Server → Client: {"type": "response", "content": "Done.", "screenshot": "base64..."}
-Server → Client: {"type": "confirm", "message": "Close unsaved?", "plan_id": "..."}
-Server → Client: {"type": "error", "message": "Cannot reach AI service."}
+    // === Keyboard (Report ID 2) ===
+    0x05, 0x01,  // Usage Page (Generic Desktop)
+    0x09, 0x06,  // Usage (Keyboard)
+    0xA1, 0x01,  // Collection (Application)
+    0x85, 0x02,  //   Report ID (2)
+    // Modifier keys (8 bits)
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7,
+    0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    // Reserved byte
+    0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+    // Keycodes (6 simultaneous)
+    0x95, 0x06, 0x75, 0x08,
+    0x15, 0x00, 0x25, 0x73,
+    0x05, 0x07, 0x19, 0x00, 0x29, 0x73,
+    0x81, 0x00,
+    0xC0,        // End Collection
+};
 ```
 
+### `hid_relay.c` — structure
+
+```c
+// Includes: btstack.h, hids_device.h, hid_descriptor.h, pico/stdlib.h, stdio.h
+
+// BLE name
+static const char device_name[] = "Apple Wireless Keyboard";
+
+// HID reports (in-memory, sent via hids_device_send_*_report)
+static uint8_t mouse_report[5];    // report_id=1, buttons, dx, dy, wheel
+static uint8_t keyboard_report[9]; // report_id=2, modifier, 0x00, keycodes[6]
+
+// btstack_main():
+//   1. gap_set_local_name(device_name)
+//   2. hids_device_init(hid_descriptor, sizeof(hid_descriptor))
+//   3. gap_advertisements_set_params / gap_advertisements_set_data
+//   4. gap_start_advertising()
+//   5. btstack_run_loop_add_timer() for serial poll every 1ms
+
+// serial_poll_handler() — called every 1ms by btstack timer:
+//   Read available bytes from stdio (non-blocking).
+//   Accumulate into packet_buf[].
+//   When enough bytes for current packet type, dispatch:
+//     0x01 → fill mouse_report, call hids_device_request_can_send_now_event()
+//     0x02 → fill keyboard_report with modifier+keycode, request send
+//     0x03 → zero keyboard_report, request send
+
+// hids_device_report_sent() callback:
+//   Send the pending mouse or keyboard HID report.
+```
+
+**Key BTstack calls:**
+- `hids_device_init(descriptor, len)` — registers HID service in GATT DB
+- `hids_device_request_can_send_now_event(con_handle)` — get send-ready callback
+- `hids_device_send_input_report(con_handle, report_id, data, len)` — fire HID event
+
 ---
 
-## Milestone 6: The Orchestrator — Central Nervous System
+## Milestone 2: Python Relay — `agent/hands/pico_relay.py`
 
-Ties everything together. The most complex component.
+New module. Wraps the serial connection and translates `Action` parameters into binary packets.
 
-### Files (5 files)
+### Class: `PicoRelay`
 
-| File | Purpose |
-|---|---|
-| `agent/brain/orchestrator.py` | `Orchestrator` class — the main async event loop. Receives chat messages → captures screen → calls LLM → executes actions → verifies → streams feedback. Handles interrupt, cancellation, and replanning. |
-| `agent/brain/kill_switch.py` | `KillSwitchMonitor` — dedicated thread with `CGEventTapCreate` monitoring Cmd+Shift+Escape. Own `CFRunLoop`. Calls `force_stop()` on trigger. Guarantees <100ms response (AC-05). |
-| `agent/brain/input_monitor.py` | `PhysicalInputMonitor` — dedicated thread with `CGEventTapCreate` (listen-only). Detects physical mouse/keyboard input (filters out our own CGEvent injections by PID). Triggers USER_ACTIVE state. 3-second timeout to resume. |
-| `agent/feedback/formatter.py` | `ResponseFormatter` — creates WebSocket message dicts for status, progress, response, error, confirmation. |
-| `agent/feedback/menu_bar.py` | Menu bar icon via `rumps` (P1). State-colored circle + quick controls. Separate process. |
+```python
+class PicoRelay:
+    def __init__(self, port: str = "", baud: int = 115200):
+        # port="" → auto-detect /dev/tty.usbmodem*
+        self._port: serial.Serial
+        self._cursor: tuple[float, float] = (0.0, 0.0)  # virtual position tracking
 
-### Orchestrator flow
-1. Start WebUI server (background asyncio task)
-2. Start screen polling (background asyncio task, adaptive rate by state)
-3. Start kill switch monitor (daemon thread with CFRunLoop)
-4. Start physical input monitor (daemon thread with CFRunLoop)
-5. Wait for messages → `handle_message()`:
-   - CANCEL → abort, transition to IDLE
-   - CONFIRMATION → execute stored plan
-   - COMMAND/QUERY → capture screen → plan via LLM → execute → verify → report
-6. Execution loop: for each action, stream progress, capture before/after screenshots, log to SQLite, verify screen state, retry up to 3x, replan if needed (max 3 replans total per command)
+    # Connection
+    def connect(self) -> None   # opens serial, logs connected port
+    def disconnect(self) -> None
+    def is_connected(self) -> bool
+
+    # Mouse
+    def mouse_move(self, x: float, y: float) -> None
+        # Computes dx = x - cursor_x, dy = y - cursor_y
+        # Chunks into ±127-unit steps, sends 0x01 packets
+        # Updates self._cursor
+
+    def mouse_click(self, button: str = "left", count: int = 1) -> None
+        # Sends 0x01 with buttons bit set, then 0x01 with buttons=0
+        # count > 1: repeat with 50ms gap
+
+    def mouse_scroll(self, delta: int) -> None
+        # Sends 0x01 with wheel byte set, dx=dy=buttons=0
+
+    def mouse_drag(self, x1, y1, x2, y2, duration_ms=500) -> None
+        # Move to (x1,y1), press left button, interpolate to (x2,y2), release
+
+    # Keyboard
+    def key_press(self, *keys: str) -> None
+        # Resolves each key name → (modifier_bit, keycode) via KEY_MAP
+        # Sends 0x02 for each non-modifier key (modifiers OR'd into modifier byte)
+        # Sends 0x03 to release
+
+    def type_text(self, text: str, interval_ms: int = 50) -> None
+        # For each character, resolve to keycode (with shift if uppercase/symbol)
+        # Send 0x02 + 0x03 per character with interval_ms sleep
+
+    def hotkey(self, *keys: str) -> None
+        # Same as key_press but holds all modifiers simultaneously
+```
+
+### Key constants
+
+```python
+# Modifier bits
+MOD = {"ctrl": 0x01, "shift": 0x02, "alt": 0x04, "opt": 0x04,
+       "cmd": 0x08, "gui": 0x08, "win": 0x08}
+
+# Keycode table (subset shown)
+KEY_MAP = {
+    "a": 0x04, "b": 0x05, ..., "z": 0x1D,
+    "1": 0x1E, ..., "0": 0x27,
+    "enter": 0x28, "return": 0x28, "esc": 0x29,
+    "backspace": 0x2A, "tab": 0x2B, "space": 0x2C,
+    "f1": 0x3A, ..., "f12": 0x45,
+    "right": 0x4F, "left": 0x50, "down": 0x51, "up": 0x52,
+    "delete": 0x4C, "home": 0x4A, "end": 0x4D,
+    "pageup": 0x4B, "pagedown": 0x4E,
+    # symbols resolved via SHIFT_MAP for type_text
+}
+```
+
+### Dependency
+
+Add `pyserial` to `pyproject.toml` dependencies.
 
 ---
 
-## Milestone 7: Integration & Entry Point
+## Milestone 3: Config + Executor Wiring
 
-### Files (3 files)
+### `agent/config.py` — `HandsConfig` additions
 
-| File | Purpose |
-|---|---|
-| `agent/main.py` | Entry point. Loads config, checks permissions, initializes all subsystems in dependency order, starts orchestrator. CLI args: `--config`, `--port`, `--debug`. Signal handlers for graceful shutdown. |
-| `scripts/install.sh` | Create venv, `pip install -e .`, run permission setup, prompt for API key storage in Keychain. |
-| `tests/test_e2e.py` | End-to-end acceptance tests for AC-01 through AC-08. |
+```python
+class HandsConfig(BaseModel):
+    # ... existing fields ...
+    relay_mode: str = "local"   # "local" | "pico"
+    pico_port: str = ""         # "" = auto-detect /dev/tty.usbmodem*
+    pico_baud: int = 115200
+```
+
+### `configs/default.yaml` — hands section
+
+```yaml
+hands:
+  typing_speed_ms: 50
+  max_actions_per_second: 20
+  retry_count: 3
+  retry_backoff_ms: 500
+  coordinate_bounds: {}
+  relay_mode: "local"    # switch to "pico" to route through Pico
+  pico_port: ""
+  pico_baud: 115200
+```
+
+### `agent/hands/executor.py` — routing
+
+`ActionExecutor.__init__` accepts `pico_relay: PicoRelay | None = None`.
+
+When `pico_relay` is not None (i.e. `relay_mode == "pico"`), these actions route
+through the relay instead of CGEvent:
+
+| Action | Pico method |
+|--------|-------------|
+| `CLICK` | `mouse_move(x,y)` + `mouse_click(button, count)` |
+| `CLICK_ELEMENT` | same after coord resolution |
+| `TYPE_TEXT` | `type_text(text, interval_ms)` |
+| `HOTKEY` | `hotkey(*keys)` |
+| `SCROLL` | `mouse_move(x,y)` + `mouse_scroll(delta_y)` |
+| `DRAG` | `mouse_drag(x1,y1,x2,y2,duration_ms)` |
+
+Actions that always stay local (these control the Mac, not the target):
+`ACTIVATE_APP`, `OPEN_APP`, `CLOSE_WINDOW`, `SPOTLIGHT_SEARCH`, `MENU_SELECT`,
+`SCREENSHOT`, `WAIT`, `WAIT_FOR_ELEMENT`
+
+### `agent/main.py` — wiring
+
+```python
+if config.hands.relay_mode == "pico":
+    from agent.hands.pico_relay import PicoRelay
+    relay = PicoRelay(config.hands.pico_port, config.hands.pico_baud)
+    relay.connect()
+else:
+    relay = None
+executor = ActionExecutor(..., pico_relay=relay)
+```
+
+---
+
+## Milestone 4: Tests
+
+### `tests/test_pico_relay.py`
+
+Mock `serial.Serial` with a `BytesIO` write buffer. Assert exact packet bytes for:
+
+| Test | Expected bytes |
+|------|---------------|
+| `mouse_move(10, -5)` | `0x01 0x0A 0xFB 0x00 0x00` |
+| `mouse_click("left")` | `0x01 0x00 0x00 0x00 0x01` then `0x01 0x00 0x00 0x00 0x00` |
+| `mouse_click("right")` | `0x01 … 0x02` then `0x01 … 0x00` |
+| `mouse_scroll(-3)` | `0x01 0x00 0x00 0xFD 0x00` |
+| `key_press("ctrl", "c")` | `0x02 0x01 0x06` then `0x03` |
+| `key_press("cmd", "space")` | `0x02 0x08 0x2C` then `0x03` |
+| `type_text("hi")` | `0x02 0x00 0x0B 0x03 0x02 0x00 0x0C 0x03` |
+| chunk: `mouse_move(200, 0)` | two packets: `0x01 0x7F …` + `0x01 0x49 …` |
+
+---
+
+## Milestone 5: Docs
+
+| File | Action |
+|------|--------|
+| `PLAN.md` (this file) | Source of truth for Phase 1 |
+| `phase0-plan.md` | Archived Phase 0 plan |
+| `progress.txt` | Update Phase 1 status, note re-pair requirement, add serial protocol reference |
+
+---
+
+## Build & Flash Workflow
+
+```bash
+# 1. Build new firmware
+cd usb-ble-mouse/hog_mouse/build
+cmake ..
+make -j4
+
+# 2. Flash: hold BOOTSEL on Pico, plug USB, drag hog_mouse.uf2 to RPI-RP2 volume
+
+# 3. Re-pair on target machine
+#    Bluetooth Settings → forget old "Pico Mouse" / previous device
+#    Pair new "Apple Wireless Keyboard"
+
+# 4. Test serial connection from Mac
+python3 -c "
+import serial, glob, time
+port = glob.glob('/dev/tty.usbmodem*')[0]
+s = serial.Serial(port, 115200)
+# Move mouse right 50px
+s.write(bytes([0x01, 50, 0, 0, 0]))
+time.sleep(0.1)
+s.close()
+"
+
+# 5. Run agent in pico mode
+#    Edit configs/default.yaml: relay_mode: "pico"
+agent-ctl
+```
 
 ---
 
 ## Dependency Graph
 
 ```
-Milestone 1: Foundation (models, config, state, memory)
+Milestone 1: Firmware (hid_relay.c, hid_descriptor.h)
     │
-    ├──→ Milestone 2: Hands (input injection)     ──┐
-    ├──→ Milestone 3: Eyes (screen perception)     ──┤
-    ├──→ Milestone 4: Brain (LLM, planner, safety) ─┤  (parallel)
-    └──→ Milestone 5: Chat UI (web interface)      ──┤
-                                                     │
-                                                     ▼
-                              Milestone 6: Orchestrator (integration)
-                                                     │
-                                                     ▼
-                              Milestone 7: Entry point & E2E tests
+    ▼
+Milestone 2: pico_relay.py          ← depends on serial protocol from M1
+    │
+    ├── Milestone 3: Config + Executor wiring   ← depends on PicoRelay class from M2
+    │
+    └── Milestone 4: Tests          ← depends on PicoRelay class from M2
+    │
+    ▼
+Milestone 5: Docs / progress.txt update
 ```
 
-Milestones 2-5 are **independent** and can be built in parallel after Milestone 1.
+M2, M3, M4 can proceed in parallel once M1's protocol is finalised (already locked above).
 
 ---
 
-## Verification Plan
+## Re-pair Note
 
-1. **After Milestone 1:** Run `pytest tests/test_foundation.py` — state machine transitions, config loading, model validation
-2. **After Milestone 2:** Manual test — run a script that opens Finder, moves mouse to center, types text into TextEdit
-3. **After Milestone 3:** Manual test — capture screen, run OCR, print detected text, enumerate windows
-4. **After Milestone 4:** Unit test with mocked LLM — verify intent classification, safety guard rejects bad coordinates, action planner parses known JSON
-5. **After Milestone 5:** Open browser to `localhost:8420`, send a message via WebSocket, verify echo
-6. **After Milestone 6:** Full integration — type "open Safari" in chat, verify Safari opens and chat shows completion
-7. **After Milestone 7:** Run all acceptance criteria (AC-01 through AC-08)
+Changing the BLE device name invalidates the existing pairing on the target machine. Steps:
+1. On **target machine**: Bluetooth Settings → remove / forget the old device
+2. Flash new firmware (Milestone 1)
+3. On **target machine**: Scan for Bluetooth → pair "Apple Wireless Keyboard"
+4. Verify: test mouse move + keystroke from Mac serial terminal before running agent
 
 ---
 
-## Total: 47 files across 7 milestones
+## Total: 8 files changed / created across 5 milestones
+
+| File | Status |
+|------|--------|
+| `usb-ble-mouse/hog_mouse/hid_descriptor.h` | Create |
+| `usb-ble-mouse/hog_mouse/hid_relay.h` | Create |
+| `usb-ble-mouse/hog_mouse/hid_relay.c` | Create |
+| `usb-ble-mouse/hog_mouse/CMakeLists.txt` | Modify |
+| `agent/hands/pico_relay.py` | Create |
+| `agent/config.py` | Modify |
+| `configs/default.yaml` | Modify |
+| `agent/hands/executor.py` | Modify |
+| `tests/test_pico_relay.py` | Create |
+| `progress.txt` | Modify |

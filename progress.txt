@@ -3,6 +3,7 @@
 ================================================================================
 Last updated: 2026-03-02
 Phase 0 status: COMPLETE ✓
+Phase 1 status: COMPLETE ✓
 
 --------------------------------------------------------------------------------
 PHASE 0 — LOCAL macOS AI AGENT (COMPLETE)
@@ -72,27 +73,76 @@ Gotchas / lessons learned:
      The orchestrator polls command_queue in _screen_poll_loop each tick.
 
 --------------------------------------------------------------------------------
-PHASE 1 — HDMI CAPTURE + PICO 2W BLE HID (NEXT)
+PHASE 1 — HDMI CAPTURE + PICO 2W BLE HID (COMPLETE)
 --------------------------------------------------------------------------------
 
 What Phase 1 adds:
   Hardware relay for controlling a SECOND (air-gapped) machine via:
     Mac ──HDMI splitter──► capture card (already connected as camera index 1)
     Mac ──USB────────────► Pico 2W running BLE HID firmware
-    Pico 2W ──BLE────────► target machine (appears as keyboard/mouse)
+    Pico 2W ──BLE────────► target machine (appears as "Apple Wireless Keyboard")
 
-  The Brain and Eyes modules are already designed for reuse. The key change
-  is that "Hands" actions will go to the Pico over USB serial instead of
-  CGEvent injection on the local Mac.
+  The Brain and Eyes modules are reused unchanged. "Hands" actions route
+  through PicoRelay (USB serial → Pico → BLE HID) when relay_mode="pico",
+  or through CGEvent (local Mac) when relay_mode="local" (default).
 
-Files to build:
-  - usb-ble-mouse/ already has Pico 2W firmware skeleton (see that directory)
-  - agent/hands/pico_relay.py — new: serial comms to Pico (replaces CGEvent)
-  - agent/config.py — add hands.relay_mode: "local" | "pico"
+Key architecture decisions:
+  - Firmware: C / BTstack (CircuitPython and MicroPython lack Pico 2W BLE
+    support — pairing failed in macOS with both).
+  - Single BLE device advertising as "Apple Wireless Keyboard" with a
+    combined HID descriptor (mouse Report ID 1 + keyboard Report ID 2).
+    One pairing, one connection.
+  - Serial protocol: binary, fixed-length packets over USB CDC (stdio_usb):
+      0x01 dx:i8 dy:i8 wheel:i8 buttons:u8  (5 bytes) — mouse report
+      0x02 modifier:u8 keycode:u8            (3 bytes) — key down
+      0x03                                   (1 byte)  — release all keys
+    dx/dy are signed int8; Python chunks large moves into ≤100-unit steps.
+  - modifier byte: bit0=L-Ctrl, bit1=L-Shift, bit2=L-Alt, bit3=L-GUI(cmd),
+    bits 4-7 = right-side equivalents.
 
-Prerequisite hardware:
-  - Raspberry Pi Pico 2W flashed with the firmware in usb-ble-mouse/
-  - HDMI splitter + USB capture card (already done — camera index 1)
+Files built:
+  Firmware (usb-ble-mouse/hog_mouse/):
+    hid_descriptor.h  — combined USB HID report descriptor (82 bytes)
+    hid_relay.h       — public interface (btstack_main declaration)
+    hid_relay.c       — full BTstack BLE HID relay implementation
+    CMakeLists.txt    — updated: uses hid_relay.c, no .gatt file needed
+
+  Python (agent/):
+    agent/hands/pico_relay.py   — PicoRelay class (serial bridge)
+    agent/config.py             — relay_mode, pico_port, pico_baud in HandsConfig
+    configs/default.yaml        — relay fields added (default: relay_mode="local")
+    agent/hands/executor.py     — routes 6 action types through PicoRelay when set
+    agent/main.py               — instantiates PicoRelay when relay_mode="pico"
+
+  Tests:
+    tests/test_pico_relay.py    — 12 tests, all green (mocked serial, exact bytes)
+
+Activating Pico relay mode:
+  1. Build firmware:
+       cd usb-ble-mouse/hog_mouse/build && cmake .. && make -j4
+  2. Flash: hold BOOTSEL, plug USB, drag hog_mouse.uf2 to RPI-RP2 volume
+  3. Re-pair on target machine (name changed to "Apple Wireless Keyboard")
+  4. Edit configs/default.yaml:  relay_mode: "pico"
+  5. Run:  source venv/bin/activate && agent-ctl
+
+Gotchas / lessons learned:
+  7. CircuitPython and MicroPython both lack working BLE HID support for the
+     Pico 2W (RP2350 + CYW43439 combo) — pairing silently fails on macOS.
+     BTstack C firmware is the only reliable path for Pico 2W BLE.
+  8. Changing the BLE device name requires re-pairing on the target machine.
+     Remove the old device in Bluetooth Settings, then pair "Apple Wireless
+     Keyboard". Existing connections to other devices are unaffected.
+  9. The hids_device BTstack layer discovers GATT characteristic handles by
+     scanning the pre-compiled ATT database (profile_data[] in hid_relay.c).
+     The combined HID descriptor (hid_descriptor.h) is passed to
+     hids_device_init() and served as the Report Map characteristic.
+  10. pico_relay.py tracks a virtual cursor position (starts at 960,540) to
+      convert absolute (x,y) coordinates from the LLM into relative int8
+      deltas. Moves > 100px are chunked automatically.
+  11. relay_mode="local" (default) means zero behaviour change — PicoRelay is
+      never instantiated, no pyserial import, no serial port required.
+
+Tests: pytest (46 tests — 34 foundation + 12 pico relay — all green)
 
 See md-intent.md for the full phase 1-6 blueprint.
 
@@ -107,6 +157,6 @@ REPOSITORY NOTES
   API keys (Keychain) or ADC (gcloud auth application-default login) must
   be set up per machine — they are never committed.
 
-  Tests: pytest (34 tests, all green as of Phase 0 completion)
+  Tests: pytest (46 tests, all green as of Phase 1 completion)
   Lint:  ruff check && ruff format
 ================================================================================
