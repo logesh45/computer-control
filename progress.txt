@@ -1,0 +1,112 @@
+================================================================================
+  COMPUTER CONTROL AGENT — TEAM PROGRESS LOG
+================================================================================
+Last updated: 2026-03-02
+Phase 0 status: COMPLETE ✓
+
+--------------------------------------------------------------------------------
+PHASE 0 — LOCAL macOS AI AGENT (COMPLETE)
+--------------------------------------------------------------------------------
+
+What was built:
+  A fully local macOS desktop agent. User chats in a browser at
+  http://127.0.0.1:8420; the agent captures the screen (or a connected HDMI
+  capture card), reasons with a Gemini LLM, and executes actions via native
+  macOS APIs (CGEvent mouse/keyboard, NSWorkspace, AX tree, AppleScript).
+
+Key architecture decisions:
+  - "Eyes → Brain → Hands" subsystem split (see CLAUDE.md for full map)
+  - All LLM calls go through agent/brain/llm_client.py (pluggable: Gemini /
+    Claude / OpenAI). Switch provider via configs/default.yaml brain.llm.
+  - State machine (agent/state/machine.py) is the source of truth for agent
+    lifecycle. All state changes go through it — don't bypass with force_stop
+    except in kill-switch emergencies.
+  - Screen capture is abstracted: method="screen" uses Quartz CGWindowList;
+    method="camera" uses OpenCV VideoCapture for an HDMI capture card.
+  - Multi-step tasks: orchestrator loops up to 15 planning cycles per command,
+    continuing while plan.is_complete=false. LLM is instructed on this in
+    prompts.py rule 9.
+
+Running the agent:
+  source venv/bin/activate && agent-ctl
+  Web UI: http://127.0.0.1:8420
+  Kill switch: Cmd+Shift+Escape
+
+Current LLM config (not committed — local only):
+  Provider:   Gemini via Vertex AI (Google Cloud ADC)
+  Project:    onboarding-ai-487500
+  Location:   global  (Gemini 3 models are only in "global", not us-central1)
+  Model:      gemini-2.5-flash
+  Reasoning:  gemini-3-pro-preview hit 429 quota on first test. 2.5-flash is
+              stable. Gemini 3.x models ARE available in the project under
+              "global" location — switch model in default.yaml to try them.
+              gemini-3.1-flash-image-preview is image GENERATION, not chat.
+
+macOS permissions required:
+  - Screen Recording  (System Settings > Privacy & Security)
+  - Accessibility     (same — needed for kill switch CGEventTap + AX tree)
+  The agent warns at startup if either is missing. Grant to the terminal app
+  that launches agent-ctl (iTerm2, Terminal.app, etc.), not to Claude Code.
+
+Gotchas / lessons learned:
+  1. FSM bug: PLANNING → IDLE was not an allowed transition. Any LLM error
+     during planning caused a WebSocket crash. Fixed by adding IDLE and ERROR
+     to PLANNING's allowed transitions in machine.py.
+  2. Gemini thinking models (gemini-2.5-*, gemini-3-*) use thinking tokens
+     that count against max_output_tokens. max_tokens=10 returns None text.
+     Use at least 1024; we set 8192 for headroom.
+  3. Gemini 3 models (3-pro-preview, 3-flash-preview, 3.1-pro-preview, etc.)
+     are only accessible via location="global" on Vertex AI. us-central1
+     returns 404 for all of them.
+  4. API keys are stored in macOS Keychain, never in config or env vars.
+     For Vertex AI, use Application Default Credentials instead:
+       gcloud auth application-default login
+     The code checks config.llm.project_id — if set, uses ADC/Vertex; if
+     not set, falls back to Keychain API key.
+  5. camera_index: 1 is the HDMI capture card in the current setup.
+     Camera index 0 is the built-in Mac webcam. Use the menu bar
+     "Select Camera" submenu to switch at runtime without restarting.
+  6. The menu bar runs in a separate subprocess (rumps requires its own
+     event loop). State updates go main→subprocess via state_queue;
+     camera selection commands go subprocess→main via command_queue.
+     The orchestrator polls command_queue in _screen_poll_loop each tick.
+
+--------------------------------------------------------------------------------
+PHASE 1 — HDMI CAPTURE + PICO 2W BLE HID (NEXT)
+--------------------------------------------------------------------------------
+
+What Phase 1 adds:
+  Hardware relay for controlling a SECOND (air-gapped) machine via:
+    Mac ──HDMI splitter──► capture card (already connected as camera index 1)
+    Mac ──USB────────────► Pico 2W running BLE HID firmware
+    Pico 2W ──BLE────────► target machine (appears as keyboard/mouse)
+
+  The Brain and Eyes modules are already designed for reuse. The key change
+  is that "Hands" actions will go to the Pico over USB serial instead of
+  CGEvent injection on the local Mac.
+
+Files to build:
+  - usb-ble-mouse/ already has Pico 2W firmware skeleton (see that directory)
+  - agent/hands/pico_relay.py — new: serial comms to Pico (replaces CGEvent)
+  - agent/config.py — add hands.relay_mode: "local" | "pico"
+
+Prerequisite hardware:
+  - Raspberry Pi Pico 2W flashed with the firmware in usb-ble-mouse/
+  - HDMI splitter + USB capture card (already done — camera index 1)
+
+See md-intent.md for the full phase 1-6 blueprint.
+
+--------------------------------------------------------------------------------
+REPOSITORY NOTES
+--------------------------------------------------------------------------------
+
+  configs/default.yaml includes project_id and location for Vertex AI.
+  These are NOT secret (just a GCP project ID) but are environment-specific.
+  Each team member should set their own GCP project or use a shared one.
+
+  API keys (Keychain) or ADC (gcloud auth application-default login) must
+  be set up per machine — they are never committed.
+
+  Tests: pytest (34 tests, all green as of Phase 0 completion)
+  Lint:  ruff check && ruff format
+================================================================================
