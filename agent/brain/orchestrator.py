@@ -68,6 +68,7 @@ class Orchestrator:
         self._current_screen: ScreenContext | None = None
         self._pending_plan: ActionPlan | None = None
         self._pending_plan_id: str | None = None
+        self._pending_request: str | None = None
 
     async def run(self) -> None:
         """Start the orchestrator — main entry point."""
@@ -171,10 +172,20 @@ class Orchestrator:
             return
 
         plan = self._pending_plan
+        request = self._pending_request
         self._pending_plan = None
         self._pending_plan_id = None
+        self._pending_request = None
         self._state.transition(AgentState.EXECUTING)
         await self._execute_plan(plan)
+
+        if not self._cancel_event.is_set() and self._state.state != AgentState.STOPPED:
+            if not plan.is_complete and request:
+                try:
+                    self._state.transition(AgentState.PROCESSING)
+                except InvalidTransitionError:
+                    pass
+                await self._run_agent_loop(request)
 
     async def _handle_dictation(self, parsed: ParsedInput) -> None:
         """Handle dictation intent — type text directly."""
@@ -226,64 +237,97 @@ class Orchestrator:
             self._state.transition(AgentState.IDLE)
             self._state.transition(AgentState.PROCESSING)
 
-        self._update_ui_state("Analyzing screen...")
+        await self._run_agent_loop(parsed.raw_text)
 
-        # Capture screen context
-        try:
-            self._current_screen = await self._perception.capture_context()
-        except Exception as e:
-            logger.error("Screen capture failed: %s", e)
-            await self._web_ui.send_error(f"Screen capture failed: {e}")
-            self._state.transition(AgentState.IDLE)
-            self._update_ui_state("Ready.")
-            return
+    async def _run_agent_loop(self, user_request: str) -> None:
+        """Core loop that captures screen, plans, and executes until the task is complete."""
+        max_continuations = 15
+        step_count = 0
 
-        # Plan via LLM
-        try:
-            self._state.transition(AgentState.PLANNING)
-        except InvalidTransitionError:
-            pass
-        self._update_ui_state("Planning actions...")
+        while step_count < max_continuations:
+            self._update_ui_state("Analyzing screen...")
 
-        try:
-            plan = await self._planner.plan(
-                parsed.raw_text,
-                self._current_screen,
-                self._conversation.get_history(),
-            )
-        except PlanningError as e:
-            logger.error("Planning failed: %s", e)
-            await self._web_ui.send_error(str(e))
-            self._state.transition(AgentState.IDLE)
-            self._update_ui_state("Ready.")
-            return
-        except Exception as e:
-            logger.error("LLM error: %s", e)
-            await self._web_ui.send_error(f"Cannot reach AI service. {e}")
-            self._state.transition(AgentState.IDLE)
-            self._update_ui_state("Ready.")
-            return
+            # Capture screen context
+            try:
+                self._current_screen = await self._perception.capture_context()
+            except Exception as e:
+                logger.error("Screen capture failed: %s", e)
+                await self._web_ui.send_error(f"Screen capture failed: {e}")
+                self._state.transition(AgentState.IDLE)
+                self._update_ui_state("Ready.")
+                return
 
-        # Check if confirmation needed
-        if plan.needs_confirmation:
-            self._pending_plan = plan
-            self._pending_plan_id = uuid.uuid4().hex[:12]
-            self._state.transition(AgentState.CONFIRMING)
-            confirm_msg = self._formatter.format_confirmation(plan, self._pending_plan_id)
-            await self._web_ui.send(confirm_msg)
-            return
+            # Plan via LLM
+            try:
+                self._state.transition(AgentState.PLANNING)
+            except InvalidTransitionError:
+                pass
+            self._update_ui_state("Planning actions...")
 
-        # If it's a query with no actions, just respond
-        if not plan.actions:
-            self._conversation.add_agent_response(plan.chat_response)
-            await self._web_ui.send_response(plan.chat_response)
-            self._state.transition(AgentState.IDLE)
-            self._update_ui_state("Ready.")
-            return
+            try:
+                plan = await self._planner.plan(
+                    user_request,
+                    self._current_screen,
+                    self._conversation.get_history(),
+                )
+            except PlanningError as e:
+                logger.error("Planning failed: %s", e)
+                await self._web_ui.send_error(str(e))
+                self._state.transition(AgentState.IDLE)
+                self._update_ui_state("Ready.")
+                return
+            except Exception as e:
+                logger.error("LLM error: %s", e)
+                await self._web_ui.send_error(f"Cannot reach AI service. {e}")
+                self._state.transition(AgentState.IDLE)
+                self._update_ui_state("Ready.")
+                return
 
-        # Execute the plan
-        self._state.transition(AgentState.EXECUTING)
-        await self._execute_plan(plan)
+            # Check if confirmation needed
+            if plan.needs_confirmation:
+                self._pending_plan = plan
+                self._pending_plan_id = uuid.uuid4().hex[:12]
+                self._pending_request = user_request
+                self._state.transition(AgentState.CONFIRMING)
+                confirm_msg = self._formatter.format_confirmation(plan, self._pending_plan_id)
+                await self._web_ui.send(confirm_msg)
+                return
+
+            # If it's a query with no actions, just respond
+            if not plan.actions:
+                self._conversation.add_agent_response(plan.chat_response)
+                await self._web_ui.send_response(plan.chat_response)
+                self._state.transition(AgentState.IDLE)
+                self._update_ui_state("Ready.")
+                return
+
+            # Execute the plan
+            self._state.transition(AgentState.EXECUTING)
+            await self._execute_plan(plan)
+
+            # Check if complete or cancelled or stopped
+            if self._cancel_event.is_set() or self._state.state == AgentState.STOPPED:
+                break
+                
+            if getattr(plan, "is_complete", True):
+                break
+                
+            step_count += 1
+            if step_count < max_continuations:
+                self._update_ui_state("Continuing to next step...")
+                try:
+                    self._state.transition(AgentState.PROCESSING)
+                except InvalidTransitionError:
+                    pass
+
+        # If loop exited due to hitting max_continuations
+        if step_count >= max_continuations:
+            await self._web_ui.send_error(f"Stopped: Exceeded maximum {max_continuations} action plans for a single command.")
+            try:
+                self._state.transition(AgentState.IDLE)
+                self._update_ui_state("Ready.")
+            except InvalidTransitionError:
+                pass
 
     async def _execute_plan(self, plan: ActionPlan) -> None:
         """Execute an action plan step by step with verification."""
@@ -421,6 +465,12 @@ class Orchestrator:
                     interval = 1.0 / self._config.eyes.capture.fps_user_active
                 case _:
                     interval = 1.0
+
+            # Handle menu bar commands (e.g. camera switching)
+            if self._menu_bar:
+                cmd = self._menu_bar.poll_command()
+                if cmd and cmd.get("type") == "set_camera":
+                    self._perception.capture.switch_camera(cmd["index"])
 
             try:
                 self._current_screen = await self._perception.capture_context(

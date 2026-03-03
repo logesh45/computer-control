@@ -28,7 +28,8 @@ Respond with a JSON object matching this EXACT schema:
     {"type": "<action_type>", "params": {<parameters>}}
   ],
   "chat_response": "A concise message to display to the user about what you did/will do",
-  "needs_confirmation": false
+  "needs_confirmation": false,
+  "is_complete": true
 }
 
 ## Available Action Types
@@ -59,6 +60,7 @@ Respond with a JSON object matching this EXACT schema:
 6. Keep action plans short and focused — prefer fewer reliable actions over many
 7. After typing text, press Return/Enter only if explicitly needed (e.g., sending a message)
 8. Use keyboard shortcuts (hotkey) when more reliable than clicking
+9. Set is_complete=true ONLY if the user's overarching goal is fully achieved. Set is_complete=false if you are waiting for an application to open, a page to load, or need to see the result of your current actions before proceeding with the rest of the task.
 """
 
 

@@ -27,7 +27,7 @@ _TRANSITIONS: dict[AgentState, set[AgentState]] = {
     AgentState.STOPPED: {AgentState.IDLE},
     AgentState.IDLE: {AgentState.PROCESSING, AgentState.USER_ACTIVE, AgentState.STOPPED},
     AgentState.PROCESSING: {AgentState.PLANNING, AgentState.IDLE},
-    AgentState.PLANNING: {AgentState.CONFIRMING, AgentState.EXECUTING},
+    AgentState.PLANNING: {AgentState.CONFIRMING, AgentState.EXECUTING, AgentState.IDLE, AgentState.ERROR},
     AgentState.CONFIRMING: {AgentState.EXECUTING, AgentState.IDLE},
     AgentState.EXECUTING: {AgentState.VERIFYING, AgentState.STOPPED},
     AgentState.VERIFYING: {AgentState.EXECUTING, AgentState.IDLE, AgentState.ERROR},

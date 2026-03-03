@@ -44,6 +44,7 @@ class ActionPlan(BaseModel):
     actions: list[Action] = Field(default_factory=list)
     chat_response: str = ""
     needs_confirmation: bool = False
+    is_complete: bool = Field(default=True)
 
 
 class ActionResult(BaseModel):
