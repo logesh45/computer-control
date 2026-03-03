@@ -5,6 +5,15 @@ Last updated: 2026-03-02
 Phase 0 status: COMPLETE ✓
 Phase 1 status: COMPLETE ✓
 
+NOTE ON PHASE NUMBERING (md-intent.md vs this log):
+  md-intent.md Phase 1 = hardware physical setup (HDMI splitter, capture card)
+  md-intent.md Phase 2 = firmware + actuation bridge  →  our "Phase 1"
+  md-intent.md Phase 3 = local vision + state machine  →  our "Phase 0"
+  md-intent.md Phase 4 = Telegram C&C                  →  next
+  md-intent.md Phase 5 = VS Code / code-dumping workflows
+  md-intent.md Phase 6 = failsafes
+  md-intent.md Phases 1, 2, 3 are all COMPLETE.
+
 --------------------------------------------------------------------------------
 PHASE 0 — LOCAL macOS AI AGENT (COMPLETE)
 --------------------------------------------------------------------------------
@@ -143,6 +152,43 @@ Gotchas / lessons learned:
       never instantiated, no pyserial import, no serial port required.
 
 Tests: pytest (46 tests — 34 foundation + 12 pico relay — all green)
+
+--------------------------------------------------------------------------------
+md-intent.md PHASE 2 — FIRMWARE + ACTUATION BRIDGE (COMPLETE)
+--------------------------------------------------------------------------------
+
+Note: md-intent.md Phase 2 maps to "Phase 1" in this log above. It was
+originally specified using CircuitPython + Adafruit BLE/HID libraries, but
+those lack working Pico 2W BLE support on macOS. Implemented in C / BTstack
+instead — all Phase 2 objectives met and exceeded.
+
+md-intent.md Phase 2 checklist:
+  ✓ Flash firmware  →  C/BTstack hog_mouse.uf2 on Pico 2W
+  ✓ HID libraries   →  BTstack hids_device (built into pico-sdk BTstack)
+  ✓ Listener script →  hid_relay.c: binary serial protocol over USB CDC
+  ✓ Serial parsing  →  0x01 mouse / 0x02 key-down / 0x03 release
+  ✓ Pairing         →  device appears as "Apple Wireless Keyboard", paired
+
+See Phase 1 section above for full architecture and gotchas.
+
+--------------------------------------------------------------------------------
+md-intent.md PHASE 3 — LOCAL VISION + STATE MANAGEMENT (COMPLETE)
+--------------------------------------------------------------------------------
+
+Phase 3 was delivered as part of Phase 0 (local macOS agent), implemented at
+a higher level than the md-intent.md spec.
+
+md-intent.md Phase 3 checklist:
+  ✓ OpenCV polling loop   →  agent/eyes/screen_capture.py (camera or Quartz)
+                             agent/eyes/change_detector.py (frame diff at 1FPS)
+  ✓ Template matching     →  superseded by multimodal LLM vision — no brittle
+                             cv2.matchTemplate needed; Gemini reads frames directly
+  ✓ State management      →  agent/state/machine.py: IDLE → PROCESSING → PLANNING
+                             → EXECUTING → VERIFYING → IDLE (thread-safe FSM)
+  ✓ USER_ACTIVE lock      →  state machine's USER_ACTIVE state with 3s timeout
+                             prevents input collision when human uses the machine
+
+See Phase 0 section above for full architecture details.
 
 See md-intent.md for the full phase 1-6 blueprint.
 
