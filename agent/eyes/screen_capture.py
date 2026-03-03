@@ -33,14 +33,33 @@ def _cgimage_to_png(cgimage) -> bytes:
 class ScreenCapture:
     """Capture the macOS screen or individual windows."""
 
-    def __init__(self):
+    def __init__(self, config=None):
+        self.config = config
         self._main_display = CGMainDisplayID()
+        self._camera = None
+        
+        if self.config and getattr(self.config, "method", "screen") == "camera":
+            import cv2
+            index = getattr(self.config, "camera_index", 0)
+            self._camera = cv2.VideoCapture(index)
+            if not self._camera.isOpened():
+                logger.warning(f"Failed to open camera index {index}")
 
     async def capture_full_screen(self) -> bytes:
         """Capture the full main display as PNG bytes."""
         return await asyncio.to_thread(self._capture_full_screen_sync)
 
     def _capture_full_screen_sync(self) -> bytes:
+        if getattr(self, "_camera", None) is not None:
+            import cv2
+            ret, frame = self._camera.read()
+            if not ret:
+                raise RuntimeError("Failed to read frame from camera")
+            success, buffer = cv2.imencode('.png', frame)
+            if not success:
+                raise RuntimeError("Failed to encode camera frame to PNG")
+            return buffer.tobytes()
+
         bounds = CGDisplayBounds(self._main_display)
         image = CGWindowListCreateImage(
             bounds,
@@ -89,3 +108,34 @@ class ScreenCapture:
         """Get main display bounds as (x, y, width, height) in points."""
         b = CGDisplayBounds(self._main_display)
         return (b.origin.x, b.origin.y, b.size.width, b.size.height)
+
+    def switch_camera(self, index: int) -> bool:
+        """Switch to a different camera index at runtime. Returns True on success."""
+        import cv2
+        if self._camera:
+            self._camera.release()
+        self._camera = cv2.VideoCapture(index)
+        if self._camera.isOpened():
+            logger.info("Switched to camera %d", index)
+            return True
+        logger.warning("Failed to open camera %d", index)
+        self._camera = None
+        return False
+
+    @staticmethod
+    def list_cameras(max_index: int = 6) -> list[int]:
+        """Return indices of available cameras by probing each index."""
+        import cv2
+        available = []
+        for i in range(max_index):
+            cap = cv2.VideoCapture(i)
+            if cap.isOpened():
+                available.append(i)
+            cap.release()
+        return available
+
+    def close(self):
+        """Release any hardware resources."""
+        if getattr(self, '_camera', None) is not None:
+            self._camera.release()
+            self._camera = None

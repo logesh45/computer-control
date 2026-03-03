@@ -116,7 +116,8 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     from agent.eyes.change_detector import ChangeDetector
     from agent.eyes.perception import ScreenPerception
 
-    capture = ScreenCapture()
+    capture = ScreenCapture(config.eyes.capture)
+    cameras = ScreenCapture.list_cameras() if config.eyes.capture.method == "camera" else []
     window_mgr = WindowManager()
     ocr = OCREngine(languages=config.eyes.ocr.languages)
     ax_tree = AccessibilityTree()
@@ -145,7 +146,7 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     from agent.feedback.menu_bar import MenuBarIcon
 
     formatter = ResponseFormatter()
-    menu_bar = MenuBarIcon(port=config.chat.web.port) if config.feedback.menu_bar.enabled else None
+    menu_bar = MenuBarIcon(port=config.chat.web.port, cameras=cameras) if config.feedback.menu_bar.enabled else None
 
     # State Machine
     from agent.state.machine import StateMachine
@@ -174,7 +175,10 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     logger.info("Kill switch: %s", config.safety.kill_switch_hotkey)
     logger.info("LLM provider: %s (%s)", config.brain.llm.provider, config.brain.llm.model)
 
-    await orchestrator.run()
+    try:
+        await orchestrator.run()
+    finally:
+        capture.close()
 
 
 def main() -> None:

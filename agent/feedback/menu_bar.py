@@ -9,21 +9,39 @@ from typing import Callable
 logger = logging.getLogger(__name__)
 
 
-def _run_menu_bar_app(state_queue: multiprocessing.Queue, port: int):
+def _run_menu_bar_app(
+    state_queue: multiprocessing.Queue,
+    command_queue: multiprocessing.Queue,
+    port: int,
+    cameras: list[int],
+):
     """Entry point for the menu bar subprocess."""
     import rumps
     import webbrowser
+
+    def _make_camera_callback(idx: int):
+        def callback(_):
+            command_queue.put({"type": "set_camera", "index": idx})
+        return callback
 
     class AgentMenuBar(rumps.App):
         def __init__(self):
             super().__init__("", icon=None, quit_button=None)
             self.title = "\U0001F7E2"  # Green circle
-            self.menu = [
-                rumps.MenuItem("Open Chat", callback=self._open_chat),
-                None,  # separator
-                rumps.MenuItem("Quit Agent", callback=self._quit),
-            ]
             self._port = port
+
+            menu_items = [rumps.MenuItem("Open Chat", callback=self._open_chat)]
+
+            if cameras:
+                camera_menu = rumps.MenuItem("Select Camera")
+                for idx in cameras:
+                    camera_menu.add(
+                        rumps.MenuItem(f"Camera {idx}", callback=_make_camera_callback(idx))
+                    )
+                menu_items.append(camera_menu)
+
+            menu_items += [None, rumps.MenuItem("Quit Agent", callback=self._quit)]
+            self.menu = menu_items
 
         def _open_chat(self, _):
             webbrowser.open(f"http://127.0.0.1:{self._port}")
@@ -55,19 +73,28 @@ def _run_menu_bar_app(state_queue: multiprocessing.Queue, port: int):
 class MenuBarIcon:
     """Manage the menu bar status icon in a subprocess."""
 
-    def __init__(self, port: int = 8420):
+    def __init__(self, port: int = 8420, cameras: list[int] | None = None):
         self._port = port
+        self._cameras = cameras or []
         self._process: multiprocessing.Process | None = None
         self._state_queue: multiprocessing.Queue = multiprocessing.Queue()
+        self._command_queue: multiprocessing.Queue = multiprocessing.Queue()
 
     def start(self) -> None:
         self._process = multiprocessing.Process(
             target=_run_menu_bar_app,
-            args=(self._state_queue, self._port),
+            args=(self._state_queue, self._command_queue, self._port, self._cameras),
             daemon=True,
         )
         self._process.start()
         logger.info("Menu bar icon started")
+
+    def poll_command(self) -> dict | None:
+        """Return the next pending command from the menu bar, or None."""
+        try:
+            return self._command_queue.get_nowait()
+        except Exception:
+            return None
 
     def stop(self) -> None:
         if self._process and self._process.is_alive():
