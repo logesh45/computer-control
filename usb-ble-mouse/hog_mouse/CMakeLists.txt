@@ -14,23 +14,20 @@ set(CMAKE_CXX_STANDARD 17)
 
 pico_sdk_init()
 
-set(BTSTACK_EXAMPLE_PATH ${PICO_SDK_PATH}/lib/btstack/example)
-
 add_executable(hog_mouse
     main.c
-    ${BTSTACK_EXAMPLE_PATH}/hog_mouse_demo.c
+    hid_relay.c
 )
 
+# hid_descriptor.h and hid_relay.h live alongside CMakeLists.txt;
+# add the project directory so they are found by #include without a path prefix.
 target_include_directories(hog_mouse PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
-    ${BTSTACK_EXAMPLE_PATH}
 )
 
-# Generate GATT header from .gatt file
-pico_btstack_make_gatt_header(hog_mouse PRIVATE
-    ${BTSTACK_EXAMPLE_PATH}/hog_mouse_demo.gatt
-    ${PICO_SDK_PATH}/lib/btstack/src
-)
+# NOTE: pico_btstack_make_gatt_header() is intentionally omitted.
+# The ATT database (profile_data[]) is embedded directly in hid_relay.c,
+# so no .gatt file compilation step is required.
 
 target_link_libraries(hog_mouse
     pico_stdlib

@@ -11,7 +11,7 @@
 #define ENABLE_L2CAP_LE_CREDIT_BASED_FLOW_CONTROL_MODE
 #define ENABLE_LE_DATA_LENGTH_EXTENSION
 #define ENABLE_PRINTF_HEXDUMP
-#define HAVE_BTSTACK_STDIN
+#define HAVE_BTSTACK_STDIN  // required to initialise USB CDC stdin on Pico
 
 // Memory allocation
 #define HAVE_MALLOC
