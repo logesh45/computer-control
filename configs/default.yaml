@@ -50,6 +50,9 @@ agent:
     retry_count: 3
     retry_backoff_ms: 500
     coordinate_bounds: {}
+    relay_mode: "local"   # change to "pico" to route through Pico 2W BLE relay
+    pico_port: ""         # leave empty to auto-detect /dev/tty.usbmodem*
+    pico_baud: 115200
 
   feedback:
     menu_bar:

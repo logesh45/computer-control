@@ -79,6 +79,9 @@ class HandsConfig(BaseModel):
     retry_count: int = 3
     retry_backoff_ms: int = 500
     coordinate_bounds: dict[str, int] = Field(default_factory=dict)
+    relay_mode: str = "local"   # "local" uses CGEvent; "pico" routes mouse/keyboard through PicoRelay
+    pico_port: str = ""         # Serial port, e.g. "/dev/tty.usbmodem14101". "" = auto-detect.
+    pico_baud: int = 115200
 
 
 class MenuBarConfig(BaseModel):

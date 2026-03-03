@@ -33,6 +33,8 @@ dependencies = [
     # UI feedback
     "rumps>=0.4.0",
     "rich>=13.0",
+    # Hardware relay
+    "pyserial>=3.5",
 ]
 
 [project.optional-dependencies]

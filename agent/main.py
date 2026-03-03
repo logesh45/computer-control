@@ -106,7 +106,14 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     app_control = AppController(app_registry)
     applescript = AppleScriptBridge()
     clipboard = ClipboardManager()
-    executor = ActionExecutor(mouse, keyboard, app_control, applescript, clipboard, config.hands)
+    pico_relay = None
+    if config.hands.relay_mode == "pico":
+        from agent.hands.pico_relay import PicoRelay
+        pico_relay = PicoRelay(config.hands.pico_port, config.hands.pico_baud)
+        pico_relay.connect()
+        logger.info("Pico relay connected in BLE HID mode")
+
+    executor = ActionExecutor(mouse, keyboard, app_control, applescript, clipboard, config.hands, pico_relay=pico_relay)
 
     # Eyes
     from agent.eyes.screen_capture import ScreenCapture
@@ -179,6 +186,8 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
         await orchestrator.run()
     finally:
         capture.close()
+        if pico_relay and pico_relay.is_connected():
+            pico_relay.disconnect()
 
 
 def main() -> None:

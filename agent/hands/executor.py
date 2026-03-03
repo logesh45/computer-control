@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 
 from agent.config import HandsConfig
+
+if TYPE_CHECKING:
+    from agent.hands.pico_relay import PicoRelay
+
 from agent.hands.app_control import AppController
 from agent.hands.applescript import AppleScriptBridge
 from agent.hands.clipboard import ClipboardManager
@@ -27,6 +32,7 @@ class ActionExecutor:
         applescript: AppleScriptBridge | None = None,
         clipboard: ClipboardManager | None = None,
         config: HandsConfig | None = None,
+        pico_relay: "PicoRelay | None" = None,
     ):
         self._config = config or HandsConfig()
         self.mouse = mouse or MouseController(self._config)
@@ -34,6 +40,7 @@ class ActionExecutor:
         self.app_control = app_control or AppController()
         self.applescript = applescript or AppleScriptBridge()
         self.clipboard = clipboard or ClipboardManager()
+        self._pico = pico_relay
 
     async def execute(self, action: Action) -> ActionResult:
         """Execute a single action and return the result."""
@@ -71,24 +78,39 @@ class ActionExecutor:
         x, y = params["x"], params["y"]
         button = params.get("button", "left")
         count = params.get("count", 1)
-        self.mouse.click(x, y, button=button, count=count)
+        if self._pico:
+            self._pico.mouse_move(x, y)
+            self._pico.mouse_click(button, count)
+        else:
+            self.mouse.click(x, y, button=button, count=count)
 
     async def _handle_click_element(self, params: dict) -> None:
         # Element clicking will be resolved by the orchestrator using the AX tree
         # to find coordinates. For now, raise if no x/y.
         if "x" in params and "y" in params:
-            self.mouse.click(params["x"], params["y"])
+            x, y = params["x"], params["y"]
+            if self._pico:
+                self._pico.mouse_move(x, y)
+                self._pico.mouse_click("left", 1)
+            else:
+                self.mouse.click(x, y)
         else:
             raise ValueError("click_element requires x/y after resolution by orchestrator")
 
     async def _handle_type_text(self, params: dict) -> None:
         text = params["text"]
         interval = params.get("interval_ms")
-        await self.keyboard.type_text(text, interval_ms=interval)
+        if self._pico:
+            self._pico.type_text(text, interval_ms=interval or self._config.typing_speed_ms)
+        else:
+            await self.keyboard.type_text(text, interval_ms=interval)
 
     async def _handle_hotkey(self, params: dict) -> None:
         keys = params["keys"]
-        self.keyboard.hotkey(*keys)
+        if self._pico:
+            self._pico.hotkey(*keys)
+        else:
+            self.keyboard.hotkey(*keys)
 
     async def _handle_activate_app(self, params: dict) -> None:
         self.app_control.activate_app(params["app_name"])
@@ -105,7 +127,11 @@ class ActionExecutor:
         x, y = params.get("x", 0), params.get("y", 0)
         delta_x = params.get("delta_x", 0)
         delta_y = params.get("delta_y", 0)
-        self.mouse.scroll(x, y, delta_x=delta_x, delta_y=delta_y)
+        if self._pico:
+            self._pico.mouse_move(x, y)
+            self._pico.mouse_scroll(delta_y)
+        else:
+            self.mouse.scroll(x, y, delta_x=delta_x, delta_y=delta_y)
 
     async def _handle_wait_for_element(self, params: dict) -> None:
         # This will be implemented with the Eyes subsystem for polling
@@ -121,11 +147,18 @@ class ActionExecutor:
         pass
 
     async def _handle_drag(self, params: dict) -> None:
-        await self.mouse.drag(
-            params["from_x"], params["from_y"],
-            params["to_x"], params["to_y"],
-            duration_ms=params.get("duration_ms", 500),
-        )
+        if self._pico:
+            self._pico.mouse_drag(
+                params["from_x"], params["from_y"],
+                params["to_x"], params["to_y"],
+                duration_ms=params.get("duration_ms", 500),
+            )
+        else:
+            await self.mouse.drag(
+                params["from_x"], params["from_y"],
+                params["to_x"], params["to_y"],
+                duration_ms=params.get("duration_ms", 500),
+            )
 
     async def _handle_menu_select(self, params: dict) -> None:
         await self.applescript.menu_select(params["app_name"], params["menu_path"])
