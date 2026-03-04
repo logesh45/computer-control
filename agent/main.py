@@ -113,9 +113,7 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
         pico_relay.connect()
         logger.info("Pico relay connected in BLE HID mode")
 
-    executor = ActionExecutor(mouse, keyboard, app_control, applescript, clipboard, config.hands, pico_relay=pico_relay)
-
-    # Eyes
+    # Eyes (created before executor so we can read capture resolution for auto-scale)
     from agent.eyes.screen_capture import ScreenCapture
     from agent.eyes.window_manager import WindowManager
     from agent.eyes.ocr import OCREngine
@@ -130,6 +128,8 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     ax_tree = AccessibilityTree()
     change_detector = ChangeDetector()
     perception = ScreenPerception(capture, window_mgr, ocr, ax_tree, change_detector)
+
+    executor = ActionExecutor(mouse, keyboard, app_control, applescript, clipboard, config.hands, pico_relay=pico_relay)
 
     # Brain
     from agent.brain.llm_client import create_llm_client

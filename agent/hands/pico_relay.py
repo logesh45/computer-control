@@ -217,16 +217,27 @@ class PicoRelay:
     # Mouse
     # ------------------------------------------------------------------
 
+    def _send_move_delta(self, dx_total: int, dy_total: int) -> None:
+        """Send chunked relative-movement packets without touching ``_cursor``.
+
+        Used internally by :meth:`mouse_move` and :meth:`mouse_drag` to avoid
+        repeating the chunking logic.
+        """
+        dx_remaining = dx_total
+        dy_remaining = dy_total
+        while dx_remaining != 0 or dy_remaining != 0:
+            dx = max(-self._CHUNK, min(self._CHUNK, dx_remaining))
+            dy = max(-self._CHUNK, min(self._CHUNK, dy_remaining))
+            self._write(struct.pack("=BbbbB", 0x01, dx, dy, 0, 0))
+            dx_remaining -= dx
+            dy_remaining -= dy
+
     def mouse_move(self, x: float, y: float) -> None:
         """Move the mouse pointer to absolute position *(x, y)*.
 
-        The position is translated to a series of relative delta packets
-        (type ``0x01``).  Each packet carries at most ``_CHUNK`` units per
-        axis so that the values fit inside a signed int8.
-
-        The internal ``_cursor`` is updated only after all packets are sent,
-        ensuring that accumulated floating-point rounding is preserved across
-        calls.
+        Uses simple relative tracking from internal ``_cursor`` state.
+        For best accuracy, ensure the cursor is at a known position before
+        the first move (e.g. via a one-time corner-snap calibration).
 
         Args:
             x: Target X coordinate (pixels from top-left).
@@ -235,11 +246,12 @@ class PicoRelay:
         dx_remaining = int(round(x - self._cursor[0]))
         dy_remaining = int(round(y - self._cursor[1]))
 
+        # Send chunked relative movement packets
         while dx_remaining != 0 or dy_remaining != 0:
             dx = max(-self._CHUNK, min(self._CHUNK, dx_remaining))
             dy = max(-self._CHUNK, min(self._CHUNK, dy_remaining))
-            # Type=0x01, dx:i8, dy:i8, wheel:i8, buttons:u8
             self._write(struct.pack("=BbbbB", 0x01, dx, dy, 0, 0))
+            time.sleep(0.003)
             dx_remaining -= dx
             dy_remaining -= dy
 
@@ -317,7 +329,12 @@ class PicoRelay:
             t = i / steps
             xi = x1 + (x2 - x1) * t
             yi = y1 + (y2 - y1) * t
-            self.mouse_move(xi, yi)
+            # Use relative delta from current tracked position — no corner-snap
+            # per step, since mouse_move() already snapped us to the start.
+            dx = int(round(xi - self._cursor[0]))
+            dy = int(round(yi - self._cursor[1]))
+            self._send_move_delta(dx, dy)
+            self._cursor = (xi, yi)
             time.sleep(delay)
 
         # Release left button

@@ -20,13 +20,19 @@ from agent.feedback.menu_bar import MenuBarIcon
 from agent.hands.executor import ActionExecutor
 from agent.memory.action_log import ActionLogger
 from agent.memory.context import ConversationBuffer
-from agent.models import ActionPlan, ActionResult, ScreenContext, UserIntent
+from agent.models import ActionPlan, ActionResult, ActionType, ScreenContext, UserIntent
 from agent.state.machine import AgentState, InvalidTransitionError, StateMachine
 
 logger = logging.getLogger(__name__)
 
 _MAX_REPLANS = 3
 _MAX_RETRIES_PER_ACTION = 3
+
+_SCREEN_SWITCH_ACTIONS = {
+    ActionType.OPEN_APP,
+    ActionType.ACTIVATE_APP,
+    ActionType.SPOTLIGHT_SEARCH,
+}
 
 
 class Orchestrator:
@@ -383,6 +389,12 @@ class Orchestrator:
                 screenshot_before=before_screenshot,
                 screenshot_after=after_screenshot,
             )
+
+            # Screen-switch delay: give macOS time to render the new window
+            if result.success and action.type in _SCREEN_SWITCH_ACTIONS and self._config.hands.relay_mode == "pico":
+                delay = self._config.hands.screen_switch_delay_ms / 1000.0
+                logger.debug("Screen-switch delay: %.1fs", delay)
+                await asyncio.sleep(delay)
 
             # Handle failure
             if not result.success:

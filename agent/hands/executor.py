@@ -113,15 +113,32 @@ class ActionExecutor:
             self.keyboard.hotkey(*keys)
 
     async def _handle_activate_app(self, params: dict) -> None:
-        self.app_control.activate_app(params["app_name"])
+        if self._pico:
+            self._pico.hotkey("cmd", "space")
+            await asyncio.sleep(0.4)
+            self._pico.type_text(params["app_name"])
+            await asyncio.sleep(0.5)
+            self._pico.key_press("return")
+        else:
+            self.app_control.activate_app(params["app_name"])
 
     async def _handle_open_app(self, params: dict) -> None:
-        self.app_control.open_app(params["app_name"])
+        if self._pico:
+            self._pico.hotkey("cmd", "space")
+            await asyncio.sleep(0.4)
+            self._pico.type_text(params["app_name"])
+            await asyncio.sleep(0.5)
+            self._pico.key_press("return")
+        else:
+            self.app_control.open_app(params["app_name"])
 
     async def _handle_close_window(self, params: dict) -> None:
-        app_name = params["app_name"]
-        window_title = params.get("window_title")
-        await self.app_control.close_window(app_name, window_title)
+        if self._pico:
+            self._pico.hotkey("cmd", "w")
+        else:
+            app_name = params["app_name"]
+            window_title = params.get("window_title")
+            await self.app_control.close_window(app_name, window_title)
 
     async def _handle_scroll(self, params: dict) -> None:
         x, y = params.get("x", 0), params.get("y", 0)
@@ -161,15 +178,24 @@ class ActionExecutor:
             )
 
     async def _handle_menu_select(self, params: dict) -> None:
+        if self._pico:
+            raise NotImplementedError(
+                "menu_select is not available in pico relay mode. "
+                "Use a hotkey shortcut or click the menu item by coordinates instead."
+            )
         await self.applescript.menu_select(params["app_name"], params["menu_path"])
 
     async def _handle_spotlight_search(self, params: dict) -> None:
         query = params["query"]
-        # Open Spotlight
-        self.keyboard.hotkey("cmd", "space")
-        await asyncio.sleep(0.3)
-        # Type the query
-        await self.keyboard.type_text(query)
-        await asyncio.sleep(0.5)
-        # Press Enter to launch top result
-        self.keyboard.press_key("return")
+        if self._pico:
+            self._pico.hotkey("cmd", "space")
+            await asyncio.sleep(0.3)
+            self._pico.type_text(query)
+            await asyncio.sleep(0.5)
+            self._pico.key_press("return")
+        else:
+            self.keyboard.hotkey("cmd", "space")
+            await asyncio.sleep(0.3)
+            await self.keyboard.type_text(query)
+            await asyncio.sleep(0.5)
+            self.keyboard.press_key("return")
