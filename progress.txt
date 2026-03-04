@@ -117,14 +117,16 @@ Files built:
     CMakeLists.txt    — updated: uses hid_relay.c, no .gatt file needed
 
   Python (agent/):
-    agent/hands/pico_relay.py   — PicoRelay class (serial bridge)
-    agent/config.py             — relay_mode, pico_port, pico_baud in HandsConfig
+    agent/hands/pico_relay.py   — PicoRelay class (serial bridge) with calibration and scaling
+    agent/config.py             — relay_mode, pico_port, pico_baud, pointer_scale_x/y
     configs/default.yaml        — relay fields added (default: relay_mode="local")
-    agent/hands/executor.py     — routes 6 action types through PicoRelay when set
-    agent/main.py               — instantiates PicoRelay when relay_mode="pico"
+    agent/hands/executor.py     — routes 6 action types through PicoRelay when set; includes Gemini visual verify_cursor_at_target() flow for clicks
+    agent/main.py               — instantiates PicoRelay and CursorVerifier
+    agent/eyes/cursor_verifier.py — CursorVerifier (Gemini Flash visual check before clicks)
 
   Tests:
     tests/test_pico_relay.py    — 12 tests, all green (mocked serial, exact bytes)
+    tests/test_eyes.py          — 53 tests for Eyes subsystem (including OpenCV integration)
 
 Activating Pico relay mode:
   1. Build firmware:
@@ -150,8 +152,15 @@ Gotchas / lessons learned:
       deltas. Moves > 100px are chunked automatically.
   11. relay_mode="local" (default) means zero behaviour change — PicoRelay is
       never instantiated, no pyserial import, no serial port required.
+  12. PicoRelay calibration: The internal state needs syncing on startup. `calibrate()`
+      snaps the cursor to (0,0) with a large negative delta to establish a known zero.
+  13. macOS tracking speed applies a linear scale to HID deltas (Y is often ~0.72x). 
+      `pointer_scale_x/y` configs compensate for this during `mouse_move()`.
+  14. Visual Cursor Verification: In pico relay mode, `executor._verify_and_click()` 
+      uses `Gemini 2.5 Flash` to visually confirm the cursor is on the correct element
+      before clicking, correcting drift with relative deltas if it missed.
 
-Tests: pytest (46 tests — 34 foundation + 12 pico relay — all green)
+Tests: pytest (total tests passing, including eye subsystem tests)
 
 --------------------------------------------------------------------------------
 md-intent.md PHASE 2 — FIRMWARE + ACTUATION BRIDGE (COMPLETE)
