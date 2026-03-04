@@ -16,7 +16,7 @@ agent:
   eyes:
     capture:
       method: "camera"
-      camera_index: 1
+      camera_index: 0
       fps_idle: 1.0
       fps_active: 5.0
       fps_user_active: 0.2
