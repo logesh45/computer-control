@@ -16,8 +16,6 @@ extends a ``bytearray`` so callers can assert exact byte sequences.
 from __future__ import annotations
 
 import struct
-import unittest
-from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -68,6 +66,8 @@ def relay_and_buf():
     with patch("serial.Serial", return_value=mock_serial):
         relay = PicoRelay(port="/dev/tty.usbmodem_test", baud=115200)
         relay.connect()
+        # Clear the buffer so tests don't see the auto-calibration packets
+        buf.clear()
         # Force a known cursor origin so dx/dy are predictable.
         relay._cursor = (0.0, 0.0)
         yield relay, buf

@@ -6,7 +6,6 @@ import asyncio
 import base64
 import logging
 import uuid
-from typing import Any
 
 from agent.brain.action_planner import ActionPlanner, PlanningError
 from agent.brain.input_monitor import PhysicalInputMonitor
@@ -219,7 +218,7 @@ class Orchestrator:
         except InvalidTransitionError:
             pass
 
-        result = await self._executor.execute(action)
+        await self._executor.execute(action)
         self._conversation.add_agent_response(plan.chat_response)
         await self._web_ui.send_response(plan.chat_response)
 

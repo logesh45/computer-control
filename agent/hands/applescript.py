@@ -42,15 +42,6 @@ class AppleScriptBridge:
         if not menu_path:
             return False
 
-        # Build the menu navigation chain
-        menu_item = menu_path[-1]
-        menu_chain = menu_path[:-1]
-
-        click_target = f'menu item "{menu_item}"'
-        for menu_name in reversed(menu_chain):
-            click_target = f'menu "{menu_name}" of menu bar item "{menu_name}"'
-            break  # Only need the first menu bar item
-
         # Build the full script
         if len(menu_path) == 1:
             # Single-level: click menu bar item directly
