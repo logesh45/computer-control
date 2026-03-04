@@ -82,6 +82,8 @@ class HandsConfig(BaseModel):
     relay_mode: str = "local"   # "local" uses CGEvent; "pico" routes mouse/keyboard through PicoRelay
     pico_port: str = ""         # Serial port, e.g. "/dev/tty.usbmodem14101". "" = auto-detect.
     pico_baud: int = 115200
+    pointer_scale_x: float = 1.0
+    pointer_scale_y: float = 1.0
     screen_switch_delay_ms: int = 3000
 
 

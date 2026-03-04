@@ -139,7 +139,15 @@ class PicoRelay:
     # Maximum pixels per mouse-movement packet.  Must be ≤ 127 (int8 max).
     _CHUNK: int = 100
 
-    def __init__(self, port: str = "", baud: int = 115200) -> None:
+    def __init__(
+        self,
+        port: str = "",
+        baud: int = 115200,
+        pointer_scale_x: float = 1.0,
+        pointer_scale_y: float = 1.0,
+        screen_width: int = 1920,
+        screen_height: int = 1080,
+    ) -> None:
         """Initialise the relay.
 
         Args:
@@ -147,13 +155,22 @@ class PicoRelay:
                   Pass an empty string (the default) to auto-detect the first
                   ``/dev/tty.usbmodem*`` device.
             baud: Baud rate.  Must match the firmware (default 115 200).
+            pointer_scale_x: Scale factor for X deltas (compensates macOS
+                             tracking speed).  1.0 = 1:1 pixel mapping.
+            pointer_scale_y: Scale factor for Y deltas.
+            screen_width: Target display width in pixels (for calibration).
+            screen_height: Target display height in pixels.
         """
         self._port_hint = port
         self._baud = baud
         self._serial: serial.Serial | None = None
+        self._pointer_scale_x = pointer_scale_x
+        self._pointer_scale_y = pointer_scale_y
+        self._screen_width = screen_width
+        self._screen_height = screen_height
         # Virtual cursor used to compute relative deltas.
-        # Initialised to the centre of a 1920×1080 display.
-        self._cursor: tuple[float, float] = (960.0, 540.0)
+        # Set to (0, 0) — call calibrate() after connect() to sync with reality.
+        self._cursor: tuple[float, float] = (0.0, 0.0)
 
     # ------------------------------------------------------------------
     # Connection management
@@ -171,6 +188,8 @@ class PicoRelay:
         port = self._port_hint or self._auto_detect()
         self._serial = serial.Serial(port, self._baud, timeout=0.1)
         logger.info("PicoRelay connected on %s @ %d baud", port, self._baud)
+        # Auto-calibrate on connect
+        self.calibrate()
 
     def disconnect(self) -> None:
         """Close the serial connection (idempotent)."""
@@ -214,6 +233,26 @@ class PicoRelay:
         self._serial.write(data)
 
     # ------------------------------------------------------------------
+    # Calibration
+    # ------------------------------------------------------------------
+
+    def calibrate(self) -> None:
+        """Snap cursor to top-left corner (0, 0) for reliable tracking.
+
+        Sends a large negative relative delta that guarantees the cursor
+        hits the top-left screen edge regardless of its current position.
+        After this call, ``_cursor`` is set to ``(0, 0)``.
+        """
+        logger.info("Calibrating: snapping cursor to (0, 0)...")
+        # Over-send to guarantee we hit the corner
+        overshoot_x = self._screen_width + 200
+        overshoot_y = self._screen_height + 200
+        self._send_move_delta(-overshoot_x, -overshoot_y)
+        time.sleep(0.1)
+        self._cursor = (0.0, 0.0)
+        logger.info("Calibration complete — cursor at (0, 0)")
+
+    # ------------------------------------------------------------------
     # Mouse
     # ------------------------------------------------------------------
 
@@ -236,17 +275,32 @@ class PicoRelay:
         """Move the mouse pointer to absolute position *(x, y)*.
 
         Uses simple relative tracking from internal ``_cursor`` state.
-        For best accuracy, ensure the cursor is at a known position before
-        the first move (e.g. via a one-time corner-snap calibration).
+        Applies ``pointer_scale_x`` / ``pointer_scale_y`` to compensate
+        for macOS tracking speed.
 
         Args:
             x: Target X coordinate (pixels from top-left).
             y: Target Y coordinate (pixels from top-left).
         """
-        dx_remaining = int(round(x - self._cursor[0]))
-        dy_remaining = int(round(y - self._cursor[1]))
+        # Compute raw pixel delta, then scale to compensate macOS tracking speed
+        raw_dx = x - self._cursor[0]
+        raw_dy = y - self._cursor[1]
+        self.move_by_delta(raw_dx, raw_dy)
+        self._cursor = (x, y)
+
+    def move_by_delta(self, dx: float, dy: float) -> None:
+        """Move the mouse by a specific pixel delta, applying scaling.
+        
+        This DOES NOT update the internal ``_cursor`` state. It is useful
+        for visual correction loops where the absolute position is known
+        from vision rather than dead reckoning.
+        """
+        scaled_dx = int(round(dx * self._pointer_scale_x))
+        scaled_dy = int(round(dy * self._pointer_scale_y))
 
         # Send chunked relative movement packets
+        dx_remaining = scaled_dx
+        dy_remaining = scaled_dy
         while dx_remaining != 0 or dy_remaining != 0:
             dx = max(-self._CHUNK, min(self._CHUNK, dx_remaining))
             dy = max(-self._CHUNK, min(self._CHUNK, dy_remaining))
@@ -254,8 +308,6 @@ class PicoRelay:
             time.sleep(0.003)
             dx_remaining -= dx
             dy_remaining -= dy
-
-        self._cursor = (x, y)
 
     def mouse_click(self, button: str = "left", count: int = 1) -> None:
         """Click at the current cursor position.
