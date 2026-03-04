@@ -109,7 +109,12 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     pico_relay = None
     if config.hands.relay_mode == "pico":
         from agent.hands.pico_relay import PicoRelay
-        pico_relay = PicoRelay(config.hands.pico_port, config.hands.pico_baud)
+        pico_relay = PicoRelay(
+            port=config.hands.pico_port,
+            baud=config.hands.pico_baud,
+            pointer_scale_x=config.hands.pointer_scale_x,
+            pointer_scale_y=config.hands.pointer_scale_y,
+        )
         pico_relay.connect()
         logger.info("Pico relay connected in BLE HID mode")
 
@@ -129,15 +134,25 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
     change_detector = ChangeDetector()
     perception = ScreenPerception(capture, window_mgr, ocr, ax_tree, change_detector)
 
-    executor = ActionExecutor(mouse, keyboard, app_control, applescript, clipboard, config.hands, pico_relay=pico_relay)
-
-    # Brain
+    # Brain (create LLM client before executor so CursorVerifier can use it)
     from agent.brain.llm_client import create_llm_client
     from agent.brain.safety_guard import SafetyGuard
     from agent.brain.action_planner import ActionPlanner
     from agent.brain.intent_classifier import IntentClassifier
 
     llm_client = create_llm_client(config.brain)
+
+    # Cursor verifier: only in pico relay mode (visual verification before clicks)
+    cursor_verifier = None
+    if pico_relay:
+        from agent.eyes.cursor_verifier import CursorVerifier
+        cursor_verifier = CursorVerifier(llm_client, capture)
+        logger.info("Cursor verification enabled (Gemini Flash visual check before clicks)")
+
+    executor = ActionExecutor(
+        mouse, keyboard, app_control, applescript, clipboard,
+        config.hands, pico_relay=pico_relay, cursor_verifier=cursor_verifier,
+    )
     safety_guard = SafetyGuard(config.safety, config.brain.confirmation_required)
     planner = ActionPlanner(llm_client, safety_guard)
 

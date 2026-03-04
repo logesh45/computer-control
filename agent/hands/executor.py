@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent.config import HandsConfig
 
 if TYPE_CHECKING:
+    from agent.eyes.cursor_verifier import CursorVerifier
     from agent.hands.pico_relay import PicoRelay
 
 from agent.hands.app_control import AppController
@@ -24,6 +25,8 @@ logger = logging.getLogger(__name__)
 class ActionExecutor:
     """Execute Action models by dispatching to the appropriate handler."""
 
+    _MAX_CURSOR_RETRIES = 2
+
     def __init__(
         self,
         mouse: MouseController | None = None,
@@ -33,6 +36,7 @@ class ActionExecutor:
         clipboard: ClipboardManager | None = None,
         config: HandsConfig | None = None,
         pico_relay: "PicoRelay | None" = None,
+        cursor_verifier: "CursorVerifier | None" = None,
     ):
         self._config = config or HandsConfig()
         self.mouse = mouse or MouseController(self._config)
@@ -41,6 +45,7 @@ class ActionExecutor:
         self.applescript = applescript or AppleScriptBridge()
         self.clipboard = clipboard or ClipboardManager()
         self._pico = pico_relay
+        self._cursor_verifier = cursor_verifier
 
     async def execute(self, action: Action) -> ActionResult:
         """Execute a single action and return the result."""
@@ -74,13 +79,68 @@ class ActionExecutor:
             raise ValueError(f"Unknown action type: {action_type}")
         return handler
 
+    async def _verify_and_click(
+        self, x: int, y: int, button: str, count: int, target_desc: str,
+    ) -> None:
+        """Move cursor, verify it's on target via Gemini Flash, then click.
+
+        In pico relay mode with a CursorVerifier, this captures a screenshot
+        after moving the mouse and asks Gemini if the cursor landed on the
+        intended target. Retries with adjusted coordinates if it missed.
+        """
+        self._pico.mouse_move(x, y)
+
+        if not self._cursor_verifier or not target_desc:
+            # No verifier or no target description — click immediately
+            self._pico.mouse_click(button, count)
+            return
+
+        # Give cursor time to settle on screen
+        await asyncio.sleep(0.3)
+
+        for attempt in range(self._MAX_CURSOR_RETRIES + 1):
+            result = await self._cursor_verifier.verify_cursor_at_target(target_desc)
+
+            if result.on_target:
+                logger.info("Cursor verified on target: %s", target_desc)
+                self._pico.mouse_click(button, count)
+                return
+
+            if attempt < self._MAX_CURSOR_RETRIES:
+                # Adjust: move to where Gemini says the target actually is
+                if result.target_x > 0 and result.target_y > 0:
+                    logger.warning(
+                        "Cursor at (%d,%d) but target '%s' at (%d,%d) — adjusting (attempt %d/%d)",
+                        result.cursor_x, result.cursor_y, target_desc,
+                        result.target_x, result.target_y,
+                        attempt + 1, self._MAX_CURSOR_RETRIES,
+                    )
+                    dx = result.target_x - result.cursor_x
+                    dy = result.target_y - result.cursor_y
+                    self._pico.move_by_delta(dx, dy)
+                    await asyncio.sleep(0.3)
+                else:
+                    logger.warning(
+                        "Cursor not on target '%s' and no target coords provided — clicking anyway",
+                        target_desc,
+                    )
+                    self._pico.mouse_click(button, count)
+                    return
+
+        # Exhausted retries — click at last known target position
+        logger.warning(
+            "Cursor verification failed after %d retries for '%s' — clicking at best estimate",
+            self._MAX_CURSOR_RETRIES, target_desc,
+        )
+        self._pico.mouse_click(button, count)
+
     async def _handle_click(self, params: dict) -> None:
         x, y = params["x"], params["y"]
         button = params.get("button", "left")
         count = params.get("count", 1)
+        target_desc = params.get("target_description", "")
         if self._pico:
-            self._pico.mouse_move(x, y)
-            self._pico.mouse_click(button, count)
+            await self._verify_and_click(x, y, button, count, target_desc)
         else:
             self.mouse.click(x, y, button=button, count=count)
 
@@ -89,9 +149,9 @@ class ActionExecutor:
         # to find coordinates. For now, raise if no x/y.
         if "x" in params and "y" in params:
             x, y = params["x"], params["y"]
+            target_desc = params.get("element_label", params.get("target_description", ""))
             if self._pico:
-                self._pico.mouse_move(x, y)
-                self._pico.mouse_click("left", 1)
+                await self._verify_and_click(x, y, "left", 1, target_desc)
             else:
                 self.mouse.click(x, y)
         else:

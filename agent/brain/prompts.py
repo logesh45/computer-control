@@ -37,7 +37,7 @@ Respond with a JSON object matching this EXACT schema:
 
 | type | params | description |
 |------|--------|-------------|
-| click | x, y, button (left/right), count (1/2) | Click at screen coordinates (points) |
+| click | x, y, button (left/right), count (1/2), target_description | Click at screen coordinates (points). target_description is what you're clicking (e.g. 'Create button', 'Search field') |
 | click_element | element_label, element_type, app_name | Click a UI element by accessibility label |
 | type_text | text, interval_ms (optional) | Type a string |
 | hotkey | keys (array) | Keyboard shortcut, e.g. ["cmd", "c"] |
@@ -63,6 +63,7 @@ Respond with a JSON object matching this EXACT schema:
 8. Use keyboard shortcuts (hotkey) when more reliable than clicking
 9. Set is_complete=true ONLY if the user's overarching goal is fully achieved. Set is_complete=false if you are waiting for an application to open, a page to load, or need to see the result of your current actions before proceeding with the rest of the task.
 10. Write chat_response in a natural, friendly tone. Avoid robotic narration. Use first-person present tense for actions in progress ("Checking Slack now...") and past tense for completed actions ("Opened Slack — you have 2 new messages."). It's fine to be brief.
+11. ALWAYS include target_description in click params describing what you're clicking (e.g. "Compose button", "Slack icon in dock", "Search field"). This is used to verify the cursor landed correctly.
 """
 
 
