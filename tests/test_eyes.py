@@ -1,6 +1,5 @@
 """Tests for OpenCV-based vision components: ScreenCapture and ChangeDetector."""
 
-import asyncio
 import cv2
 import numpy as np
 import pytest
@@ -9,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from agent.eyes.screen_capture import ScreenCapture
 from agent.eyes.change_detector import ChangeDetector
 from agent.eyes.perception import ScreenPerception
-from agent.models import ScreenContext, WindowInfo
 
 def create_dummy_png(color=(0, 0, 255), size=(100, 100)) -> bytes:
     """Create a dummy PNG image of a solid color."""

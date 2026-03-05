@@ -7,14 +7,12 @@ Flash vision call per click action.
 
 from __future__ import annotations
 
-import io
-import json
 import logging
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from agent.brain.llm_client import LLMClient

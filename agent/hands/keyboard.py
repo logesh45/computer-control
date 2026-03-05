@@ -15,8 +15,6 @@ from Quartz import (
     kCGEventFlagMaskCommand,
     kCGEventFlagMaskControl,
     kCGEventFlagMaskShift,
-    kCGEventKeyDown,
-    kCGEventKeyUp,
     kCGHIDEventTap,
 )
 

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from AppKit import NSRunningApplication, NSWorkspace
-from Foundation import NSURL
 
 from agent.memory.app_registry import AppRegistry
 

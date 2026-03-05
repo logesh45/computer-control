@@ -37,7 +37,7 @@ This is a **Phase 0 macOS AI desktop agent**: a user chats in a browser; the age
 
 | Layer | Package | Responsibility |
 |---|---|---|
-| **Eyes** | `agent/eyes/` | Screen capture (Quartz CGWindowList), OCR (Apple Vision), AX tree, change detection (OpenCV diff), unified `ScreenContext` |
+| **Eyes** | `agent/eyes/` | Screen capture (Quartz CGWindowList), OCR (Apple Vision), AX tree, change detection (OpenCV diff), visual cursor verification (Gemini), unified `ScreenContext` |
 | **Brain** | `agent/brain/` | Orchestrator event loop, LLM client (Gemini/Claude/OpenAI), action planner, intent classifier, safety guard, kill switch thread |
 | **Hands** | `agent/hands/` | Mouse/keyboard (CGEvent injection), app control (NSWorkspace), AppleScript bridge, clipboard, action executor |
 | **Chat UI** | `agent/chat/` | FastAPI WebSocket server + input parser |

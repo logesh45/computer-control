@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 
 from Quartz import (
     CGDisplayBounds,
     CGMainDisplayID,
     CGRectMake,
-    CGWindowListCopyWindowInfo,
     CGWindowListCreateImage,
     kCGNullWindowID,
     kCGWindowImageDefault,
     kCGWindowListOptionOnScreenOnly,
 )
-from Quartz import CoreGraphics as CG
 
 logger = logging.getLogger(__name__)
 

@@ -20,7 +20,6 @@ from Quartz import (
     kCGEventMouseMoved,
     kCGEventRightMouseDown,
     kCGEventRightMouseUp,
-    kCGEventScrollWheel,
     kCGHIDEventTap,
     kCGScrollEventUnitPixel,
 )

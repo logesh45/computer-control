@@ -1,6 +1,5 @@
 """Tests for Milestone 1 — foundation layer: models, config, state machine, memory."""
 
-import asyncio
 import tempfile
 from pathlib import Path
 

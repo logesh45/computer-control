@@ -17,7 +17,6 @@ Commands:
 
 import argparse
 import struct
-import sys
 import time
 
 import serial
