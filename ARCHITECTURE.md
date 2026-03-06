@@ -52,16 +52,24 @@ Kill switch: **Cmd+Shift+Escape** (stops all activity immediately, <100ms)
 │  │ HTML/JS   │    │ Action Plan  │    │ AppleScript bridge       │  │
 │  │           │    │ Safety Guard │    │ NSPasteboard             │  │
 │  └───────────┘    └──────────────┘    └──────────────────────────┘  │
-│                          ▲                                           │
-│  ┌───────────┐           │            ┌──────────────────────────┐  │
-│  │   Eyes    │───────────┘            │         Memory           │  │
-│  │           │                        │                          │  │
-│  │ Screen    │                        │ SQLite action log        │  │
-│  │ Capture   │                        │ Conversation buffer      │  │
-│  │ OCR       │                        │ App registry             │  │
-│  │ AX Tree   │                        │ Config (YAML)            │  │
-│  │ OpenCV    │                        └──────────────────────────┘  │
-│  └───────────┘                                                       │
+│                          ▲  ▲                                        │
+│  ┌───────────┐           │  │         ┌──────────────────────────┐  │
+│  │   Eyes    │───────────┘  │         │         Memory           │  │
+│  │           │              │         │                          │  │
+│  │ Screen    │              │         │ SQLite action log        │  │
+│  │ Capture   │              │         │ Conversation buffer      │  │
+│  │ OCR       │              │         │ App registry             │  │
+│  │ AX Tree   │              │         │ Config (YAML)            │  │
+│  │ OpenCV    │              │         └──────────────────────────┘  │
+│  └───────────┘              │                                        │
+│                             │                                        │
+│  ┌─────────────────────┐    │                                        │
+│  │  Comms (Telegram)   │────┘                                        │
+│  │                     │                                             │
+│  │ TelegramClient      │                                             │
+│  │ Operator C&C        │                                             │
+│  │ notify_operator     │                                             │
+│  └─────────────────────┘                                             │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -139,6 +147,7 @@ API keys are read from macOS Keychain:
 security add-generic-password -s computer-control-agent -a gemini-api-key -w 'KEY'
 security add-generic-password -s computer-control-agent -a anthropic-api-key -w 'KEY'
 security add-generic-password -s computer-control-agent -a openai-api-key -w 'KEY'
+security add-generic-password -s computer-control-agent -a telegram-bot-token -w 'TOKEN'
 ```
 
 **Action Plan JSON Schema** (what the LLM must return):
@@ -170,9 +179,36 @@ security add-generic-password -s computer-control-agent -a openai-api-key -w 'KE
 | `executor.py` | `ActionExecutor` | Unified dispatcher → `ActionResult` |
 
 **Supported action types:**
-`click`, `click_element`, `type_text`, `hotkey`, `activate_app`, `open_app`, `close_window`, `scroll`, `wait_for_element`, `wait`, `screenshot`, `drag`, `menu_select`, `spotlight_search`
+`click`, `click_element`, `type_text`, `hotkey`, `activate_app`, `open_app`, `close_window`, `scroll`, `wait_for_element`, `wait`, `screenshot`, `drag`, `menu_select`, `spotlight_search`, `notify_operator`
 
 **Safety:** Coordinates validated against `CGDisplayBounds` before every event. Rate limited to 20 actions/sec. Retina-aware — CGEvent uses points (logical pixels), not physical pixels.
+
+---
+
+---
+
+### Comms (`agent/comms/`)
+
+Telegram-based remote command & control for the operator:
+
+| Feature | Detail |
+|---|---|
+| Inbound | Operator messages → same `_handle_message` callback as WebUI |
+| Outbound | `notify_operator` action → `send_alert()` with optional screenshot |
+| Security | Messages from non-operator `chat_id` silently rejected |
+| Kill switch | `/stop` from Telegram → `_handle_message("/stop")` → agent halts |
+| Status | `/status` returns current agent state |
+| Cooldown | `alert_cooldown_s` (default 30s) prevents notification flooding |
+
+**Enabling:**
+```yaml
+# configs/default.yaml
+telegram:
+  enabled: true
+  operator_chat_id: 123456789   # your Telegram user ID
+  alert_cooldown_s: 30.0
+```
+Token stored in Keychain (see Brain section above). Uses `python-telegram-bot` v21 async `Application` with non-blocking `updater.start_polling()` — shares the agent's asyncio event loop.
 
 ---
 
@@ -266,9 +302,12 @@ computer-control/
 │   │   ├── web_ui.py        ← FastAPI + WebSocket
 │   │   └── input_parser.py
 │   │
-│   └── feedback/            ← Response formatting
-│       ├── formatter.py
-│       └── menu_bar.py      ← macOS menu bar icon (rumps)
+│   ├── feedback/            ← Response formatting
+│   │   ├── formatter.py
+│   │   └── menu_bar.py      ← macOS menu bar icon (rumps)
+│   │
+│   └── comms/               ← Remote command & control
+│       └── telegram_client.py ← Telegram bot (python-telegram-bot v21)
 │
 ├── web/                     ← Chat UI frontend
 │   ├── index.html
@@ -284,7 +323,8 @@ computer-control/
 │   └── setup_permissions.sh
 │
 ├── tests/
-│   └── test_foundation.py   ← 34 tests (all passing)
+│   ├── test_foundation.py      ← core subsystem tests
+│   └── test_telegram_client.py ← Telegram C&C tests (69 total, all passing)
 │
 └── usb-ble-mouse/           ← Phase 1-2: Pico 2W BLE HID relay
     ├── README.md
@@ -325,11 +365,11 @@ computer-control/
 
 See `md-intent.md` for full details. The Phase 0 Brain (orchestrator, LLM, action planner) and Eyes (OCR, change detection) components are **designed to be reused directly** — only the input source (HDMI capture card instead of native screen) and output target (Pico W BLE HID instead of CGEvent) change.
 
-| Phase | Name | Key Hardware/Software |
-|---|---|---|
-| 1 | Hardware Layer | HDMI splitter, USB capture card, Pico W |
-| 2 | Actuation Bridge | Pico W BLE HID (see `usb-ble-mouse/`) |
-| 3 | Local Vision | OpenCV template matching polling loop |
-| 4 | Command & Control | Telegram bot integration |
-| 5 | Advanced Workflows | VS Code code dumping via BLE keystrokes |
-| 6 | Failsafes | Physical kill switch, Telegram /stop, coordinate bounding |
+| Phase | Name | Status | Key Hardware/Software |
+|---|---|---|---|
+| 1 | Hardware Layer | ✅ Implemented | HDMI splitter, USB capture card, Pico W |
+| 2 | Actuation Bridge | ✅ Implemented | Pico W BLE HID (see `usb-ble-mouse/`) |
+| 3 | Local Vision | ✅ Implemented | OpenCV template matching polling loop |
+| 4 | Command & Control | ✅ Implemented | Telegram bot (`agent/comms/telegram_client.py`) |
+| 5 | Advanced Workflows | Planned | VS Code code dumping via BLE keystrokes |
+| 6 | Failsafes | Planned | Physical kill switch, coordinate bounding |

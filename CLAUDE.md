@@ -27,11 +27,12 @@ ruff format
 security add-generic-password -s computer-control-agent -a gemini-api-key -w 'KEY'
 security add-generic-password -s computer-control-agent -a anthropic-api-key -w 'KEY'
 security add-generic-password -s computer-control-agent -a openai-api-key -w 'KEY'
+security add-generic-password -s computer-control-agent -a telegram-bot-token -w 'TOKEN'
 ```
 
 ## Architecture
 
-This is a **Phase 0 macOS AI desktop agent**: a user chats in a browser; the agent watches the screen, reasons with an LLM (Gemini 2.5 Pro by default), and executes actions via native macOS APIs.
+This is a **Phase 4 macOS AI desktop agent**: a user chats in a browser (or Telegram); the agent watches the screen, reasons with an LLM (Gemini 2.5 Pro by default), and executes actions via native macOS APIs. Phases 1–4 are complete.
 
 ### Subsystem map ("Eyes → Brain → Hands")
 
@@ -40,6 +41,7 @@ This is a **Phase 0 macOS AI desktop agent**: a user chats in a browser; the age
 | **Eyes** | `agent/eyes/` | Screen capture (Quartz CGWindowList), OCR (Apple Vision), AX tree, change detection (OpenCV diff), visual cursor verification (Gemini), unified `ScreenContext` |
 | **Brain** | `agent/brain/` | Orchestrator event loop, LLM client (Gemini/Claude/OpenAI), action planner, intent classifier, safety guard, kill switch thread |
 | **Hands** | `agent/hands/` | Mouse/keyboard (CGEvent injection), app control (NSWorkspace), AppleScript bridge, clipboard, action executor |
+| **Comms** | `agent/comms/` | Telegram bot C&C — operator alerts (`notify_operator`), inbound commands, `/stop` remote kill switch |
 | **Chat UI** | `agent/chat/` | FastAPI WebSocket server + input parser |
 | **Memory** | `agent/memory/` | Conversation buffer (deque, 20 turns), SQLite action log, app registry |
 | **State** | `agent/state/machine.py` | Thread-safe FSM: IDLE → PROCESSING → PLANNING → EXECUTING → VERIFYING |
@@ -74,7 +76,8 @@ The orchestrator calls `ActionPlanner` which sends the current `ScreenContext` +
 - `agent/brain/llm_client.py` — pluggable LLM abstraction
 - `agent/eyes/perception.py` — aggregates all Eye modules into `ScreenContext`
 - `agent/hands/executor.py` — action dispatcher
-- `configs/default.yaml` — frame rates, LLM settings, safety limits
+- `agent/comms/telegram_client.py` — Telegram operator C&C
+- `configs/default.yaml` — frame rates, LLM settings, safety limits, telegram config
 - `configs/apps.json` — fuzzy app-name → bundle ID registry
 
 ### Safety mechanisms
@@ -91,4 +94,14 @@ The orchestrator calls `ActionPlanner` which sends the current `ScreenContext` +
 - USER_ACTIVE: 0.2 FPS
 
 ## Phase roadmap
-Phase 0 (current) is a fully local macOS software agent. Phases 1–6 (see `md-intent.md`) add air-gapped hardware control via HDMI capture, Pico 2W BLE HID relay, Telegram remote command, and physical failsafes. The Brain and Eyes modules are explicitly designed for reuse across all phases.
+Phases 1–4 are complete. Phases 5–6 (see `md-intent.md`) add advanced workflows (VS Code BLE keystrokes) and physical failsafes. The Brain and Eyes modules are designed for reuse across all phases.
+
+| Phase | Status | Description |
+|---|---|---|
+| 0 | ✅ | Local macOS software agent (CGEvent + NSWorkspace) |
+| 1 | ✅ | Hardware layer — HDMI capture, Pico 2W relay |
+| 2 | ✅ | Actuation bridge — Pico BLE HID firmware |
+| 3 | ✅ | Local vision — OpenCV polling, state machine |
+| 4 | ✅ | Telegram C&C — `agent/comms/telegram_client.py` |
+| 5 | Planned | Advanced workflows — VS Code BLE code dump |
+| 6 | Planned | Failsafes — physical kill switch |
