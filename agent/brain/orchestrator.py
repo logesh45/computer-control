@@ -13,6 +13,7 @@ from agent.brain.kill_switch import KillSwitchMonitor
 from agent.chat.input_parser import InputParser, ParsedInput
 from agent.chat.web_ui import WebUI
 from agent.config import AgentConfig
+from agent.comms.telegram_client import TelegramClient
 from agent.eyes.perception import ScreenPerception
 from agent.feedback.formatter import ResponseFormatter
 from agent.feedback.menu_bar import MenuBarIcon
@@ -54,6 +55,7 @@ class Orchestrator:
         input_parser: InputParser,
         formatter: ResponseFormatter,
         menu_bar: MenuBarIcon | None = None,
+        telegram_client: TelegramClient | None = None,
     ):
         self._config = config
         self._state = state_machine
@@ -66,6 +68,7 @@ class Orchestrator:
         self._parser = input_parser
         self._formatter = formatter
         self._menu_bar = menu_bar
+        self._telegram = telegram_client
 
         self._kill_switch: KillSwitchMonitor | None = None
         self._input_monitor: PhysicalInputMonitor | None = None
@@ -79,6 +82,11 @@ class Orchestrator:
         """Start the orchestrator — main entry point."""
         # Register message handler
         self._web_ui.set_message_handler(self._handle_message)
+
+        # Wire and start Telegram if configured
+        if self._telegram:
+            self._telegram.set_message_handler(self._handle_message)
+            await self._telegram.start()
 
         # Start action logger
         await self._action_logger.start()
@@ -118,6 +126,8 @@ class Orchestrator:
                 self._input_monitor.stop()
             if self._menu_bar:
                 self._menu_bar.stop()
+            if self._telegram:
+                await self._telegram.stop()
 
     async def _handle_message(self, text: str) -> None:
         """Handle an incoming user message from the chat UI."""

@@ -73,3 +73,9 @@ agent:
     kill_switch_hotkey: "cmd+shift+escape"
     physical_input_timeout_ms: 3000
     daily_api_cost_cap_usd: 5.0
+
+  telegram:
+    enabled: false
+    operator_chat_id: 0        # Set to your Telegram user ID
+    poll_interval_s: 1.0
+    alert_cooldown_s: 30.0

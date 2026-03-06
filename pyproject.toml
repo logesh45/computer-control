@@ -35,6 +35,8 @@ dependencies = [
     "rich>=13.0",
     # Hardware relay
     "pyserial>=3.5",
+    # Telegram command & control
+    "python-telegram-bot>=21.0",
 ]
 
 [project.optional-dependencies]

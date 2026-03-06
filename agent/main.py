@@ -149,9 +149,27 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
         cursor_verifier = CursorVerifier(llm_client, capture)
         logger.info("Cursor verification enabled (Gemini Flash visual check before clicks)")
 
+    # Telegram command & control
+    telegram_client = None
+    if config.telegram.enabled:
+        from agent.comms.telegram_client import TelegramClient
+        from agent.config import get_telegram_token
+
+        token = get_telegram_token()
+        if token:
+            telegram_client = TelegramClient(token=token, config=config.telegram)
+            logger.info("Telegram C&C enabled (operator_chat_id=%d)", config.telegram.operator_chat_id)
+        else:
+            logger.warning(
+                "Telegram enabled but no token found in Keychain. "
+                "Run: security add-generic-password -s computer-control-agent "
+                "-a telegram-bot-token -w 'YOUR_TOKEN'"
+            )
+
     executor = ActionExecutor(
         mouse, keyboard, app_control, applescript, clipboard,
         config.hands, pico_relay=pico_relay, cursor_verifier=cursor_verifier,
+        telegram_client=telegram_client,
     )
     safety_guard = SafetyGuard(config.safety, config.brain.confirmation_required)
     planner = ActionPlanner(llm_client, safety_guard)
@@ -190,6 +208,7 @@ async def async_main(config: AgentConfig, debug: bool = False) -> None:
         input_parser=input_parser,
         formatter=formatter,
         menu_bar=menu_bar,
+        telegram_client=telegram_client,
     )
 
     logger.info("Computer Control Agent v%s starting...", config.version)

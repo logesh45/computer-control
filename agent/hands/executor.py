@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent.config import HandsConfig
 
 if TYPE_CHECKING:
+    from agent.comms.telegram_client import TelegramClient
     from agent.eyes.cursor_verifier import CursorVerifier
     from agent.hands.pico_relay import PicoRelay
 
@@ -37,6 +38,7 @@ class ActionExecutor:
         config: HandsConfig | None = None,
         pico_relay: "PicoRelay | None" = None,
         cursor_verifier: "CursorVerifier | None" = None,
+        telegram_client: "TelegramClient | None" = None,
     ):
         self._config = config or HandsConfig()
         self.mouse = mouse or MouseController(self._config)
@@ -46,6 +48,7 @@ class ActionExecutor:
         self.clipboard = clipboard or ClipboardManager()
         self._pico = pico_relay
         self._cursor_verifier = cursor_verifier
+        self._telegram = telegram_client
 
     async def execute(self, action: Action) -> ActionResult:
         """Execute a single action and return the result."""
@@ -73,6 +76,7 @@ class ActionExecutor:
             ActionType.DRAG: self._handle_drag,
             ActionType.MENU_SELECT: self._handle_menu_select,
             ActionType.SPOTLIGHT_SEARCH: self._handle_spotlight_search,
+            ActionType.NOTIFY_OPERATOR: self._handle_notify_operator,
         }
         handler = handlers.get(action_type)
         if not handler:
@@ -244,6 +248,24 @@ class ActionExecutor:
                 "Use a hotkey shortcut or click the menu item by coordinates instead."
             )
         await self.applescript.menu_select(params["app_name"], params["menu_path"])
+
+    async def _handle_notify_operator(self, params: dict) -> None:
+        message = params.get("message", "")
+        include_screenshot = params.get("include_screenshot", False)
+        if not self._telegram:
+            logger.warning("notify_operator action: no Telegram client configured")
+            return
+        screenshot = None
+        if include_screenshot:
+            try:
+                from agent.eyes.screen_capture import ScreenCapture
+
+                capture = ScreenCapture()
+                screenshot = await capture.capture_full_screen()
+                capture.close()
+            except Exception as e:
+                logger.warning("Failed to capture screenshot for notify_operator: %s", e)
+        await self._telegram.send_alert(message, screenshot)
 
     async def _handle_spotlight_search(self, params: dict) -> None:
         query = params["query"]

@@ -24,6 +24,7 @@ class ActionType(StrEnum):
     DRAG = "drag"
     MENU_SELECT = "menu_select"
     SPOTLIGHT_SEARCH = "spotlight_search"
+    NOTIFY_OPERATOR = "notify_operator"
 
 
 class UserIntent(StrEnum):

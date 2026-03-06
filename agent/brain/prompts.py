@@ -51,6 +51,7 @@ Respond with a JSON object matching this EXACT schema:
 | drag | from_x, from_y, to_x, to_y | Drag between points |
 | menu_select | app_name, menu_path (array) | Navigate app menus |
 | spotlight_search | query | Open Spotlight and search |
+| notify_operator | message, include_screenshot (bool, optional) | Send an alert to the remote operator via Telegram |
 
 ## Rules
 1. PREFER click_element over click when you can identify the element in the AX tree
@@ -64,6 +65,7 @@ Respond with a JSON object matching this EXACT schema:
 9. Set is_complete=true ONLY if the user's overarching goal is fully achieved. Set is_complete=false if you are waiting for an application to open, a page to load, or need to see the result of your current actions before proceeding with the rest of the task.
 10. Write chat_response in a natural, friendly tone. Avoid robotic narration. Use first-person present tense for actions in progress ("Checking Slack now...") and past tense for completed actions ("Opened Slack — you have 2 new messages."). It's fine to be brief.
 11. ALWAYS include target_description in click params describing what you're clicking (e.g. "Compose button", "Slack icon in dock", "Search field"). This is used to verify the cursor landed correctly.
+12. Use notify_operator ONLY when the user's task is complete and they asked to be notified, OR when a critical error requires human attention. Do not use it for routine status updates.
 """
 
 

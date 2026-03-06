@@ -113,6 +113,13 @@ class SafetyConfig(BaseModel):
     daily_api_cost_cap_usd: float = 5.0
 
 
+class TelegramConfig(BaseModel):
+    enabled: bool = False
+    operator_chat_id: int = 0
+    poll_interval_s: float = 1.0
+    alert_cooldown_s: float = 30.0
+
+
 class AgentConfig(BaseModel):
     name: str = "Desktop Agent"
     version: str = "0.1.0"
@@ -123,6 +130,7 @@ class AgentConfig(BaseModel):
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    telegram: TelegramConfig = Field(default_factory=TelegramConfig)
 
 
 def load_config(path: Path | None = None) -> AgentConfig:
@@ -136,6 +144,11 @@ def load_config(path: Path | None = None) -> AgentConfig:
             data = data["agent"]
         return AgentConfig.model_validate(data)
     return AgentConfig()
+
+
+def get_telegram_token() -> str | None:
+    """Retrieve the Telegram bot token from macOS Keychain."""
+    return get_api_key(account="telegram-bot-token")
 
 
 def get_api_key(service: str = "computer-control-agent", account: str = "gemini-api-key") -> str | None:
