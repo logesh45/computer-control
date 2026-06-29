@@ -85,7 +85,7 @@ The orchestrator calls `ActionPlanner` which sends the current `ScreenContext` +
 - **Coordinate validation:** all mouse coords checked against `CGDisplayBounds` before injection
 - **Rate limit:** max 20 actions/second enforced in executor
 - **Confirmation gate:** destructive actions (`delete`, `send`, `close_unsaved`, `shutdown`, `install`) require user confirmation via WebSocket
-- **Screen privacy:** only active window crop (not full screen) is sent to LLM
+- **Screen privacy:** full-screen capture is sent to the LLM today; configure trusted use only — privacy zones and window cropping are planned
 - **Cost cap:** daily API spend limit enforced (default $5/day)
 
 ### Frame rates (configurable in `configs/default.yaml`)

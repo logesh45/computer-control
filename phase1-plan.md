@@ -1,11 +1,11 @@
-# Phase 1 Implementation Plan: Pico HID Relay — Combined Mouse + Keyboard
+# Phase 1 Implementation Plan: Pico 2W BLE HID Relay (Apple Wireless Keyboard identity)
 
 ## Context
 
 Phase 0 delivered a fully working local macOS agent (camera_index=1 already reads the HDMI
 capture card). Phase 1 adds the **actuation bridge**: the agent sends mouse/keyboard commands
 over USB serial to a Raspberry Pi Pico 2W, which fires them as BLE HID events to the
-air-gapped target machine.
+secondary target machine.
 
 **Decisions locked in:**
 - Firmware: C / BTstack (CircuitPython and MicroPython lack Pico 2W BLE support)

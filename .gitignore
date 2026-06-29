@@ -9,8 +9,14 @@ build
 .idea
 .vscode
 .claude/
+.worktrees/
+
+.env
+.env.*
+*.db
 
 usb-ble-mouse/hog_mouse/build
+usb-ble-mouse/hog_mouse/Makefile
 usb-ble-mouse/pico-sdk
 
 ~/.agent/

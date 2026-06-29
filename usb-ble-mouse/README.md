@@ -1,6 +1,6 @@
 # Pico 2W Bluetooth Mouse Relay
 
-This project transforms a Raspberry Pi Pico 2W into a Bluetooth LE HID Mouse that can be controlled from a Mac terminal via USB Serial.
+This project transforms a Raspberry Pi Pico 2W into a BLE HID relay (combined keyboard + mouse) that advertises as **Apple Wireless Keyboard** and is controlled from a Mac via USB serial.
 
 ## Project Overview
 
@@ -40,8 +40,8 @@ We switched to a standalone C project using the Raspberry Pi Pico C SDK 2.0.0 an
 
 ### 2. Pair with macOS
 1.  Open **System Settings > Bluetooth**.
-2.  Find **"HID Mouse"** and click **Connect**.
-3.  Once paired, macOS will treat the Pico as a standard mouse.
+2.  Find **"Apple Wireless Keyboard"** and click **Connect**.
+3.  Once paired, the target machine treats the Pico as a standard Apple HID keyboard + mouse.
 
 ### 3. Run the Controller
 ```bash

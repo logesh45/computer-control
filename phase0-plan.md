@@ -109,7 +109,7 @@ The intelligence layer. Pluggable LLM abstraction is built here.
 - LLM client abstraction: `generate_structured()` tries native structured output first, falls back to raw text + `json.loads()` + Pydantic validation
 - Screenshots resized to max 1920x1080, compressed as JPEG quality=80 before sending
 - Privacy zones from config are applied (black rectangles) before sending to API
-- Daily cost tracking with warning at `daily_api_cost_cap_usd`
+- Daily cost cap configured via `daily_api_cost_cap_usd` (enforcement planned)
 
 ---
 

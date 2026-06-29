@@ -14,7 +14,7 @@ screen (via HDMI capture) and *control* it (via Pico 2W BLE HID).
 
 | Component | Role |
 |-----------|------|
-| Corporate laptop | Target machine (air-gapped, no software installed) |
+| Secondary machine | Target machine (no agent software installed) |
 | 1×2 HDMI 2.0 splitter | Clones laptop display: Output 1 → monitor, Output 2 → capture card |
 | USB HDMI capture dongle | Converts cloned HDMI to UVC webcam feed (camera_index=1 on Mac) |
 | Mac Mini (or MacBook) | Agent host — runs Python agent, LLM calls, Pico serial |
@@ -27,7 +27,7 @@ screen (via HDMI capture) and *control* it (via Pico 2W BLE HID).
 
 ### Execution
 
-1. Connect corporate laptop HDMI output → splitter input
+1. Connect secondary machine HDMI output → splitter input
 2. Splitter Output 1 → primary monitor (zero-latency pass-through for human use)
 3. Splitter Output 2 → USB HDMI capture dongle → Mac USB port
 4. Verify on Mac: open QuickTime → File → New Movie Recording → select

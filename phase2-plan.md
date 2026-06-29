@@ -29,7 +29,7 @@ machine that prevents the agent from colliding with a human operator.
 | File | Action | Purpose |
 |------|--------|---------|
 | `agent/eyes/screen_capture.py` | **Create** | Unified capture: `method="screen"` (Quartz) or `method="camera"` (OpenCV VideoCapture) |
-| `agent/eyes/window_manager.py` | **Create** | Active window bounding box via Quartz; crops capture to active window only |
+| `agent/eyes/window_manager.py` | **Create** | Active window bounding box via Quartz (window cropping planned for LLM uploads) |
 | `agent/eyes/change_detector.py` | **Create** | Frame-to-frame diff via `cv2.absdiff`; returns changed flag + diff magnitude |
 
 ### Frame rates (configurable in `configs/default.yaml`)
@@ -63,7 +63,7 @@ restarting the agent.
 
 ```python
 class ScreenContext(BaseModel):
-    screenshot_b64: str          # base64 PNG of active window crop
+    screenshot_b64: str          # base64 PNG (full screen today; window crop planned)
     ax_elements: list[AXElement]
     ocr_blocks: list[OCRBlock]
     active_app: str
@@ -73,8 +73,7 @@ class ScreenContext(BaseModel):
 
 ### Privacy rule
 
-Only the active window crop (not full screen) is sent to the LLM.
-This keeps corporate screen content off third-party servers.
+Full-screen capture may be sent to the configured LLM for planning. Use on trusted screens only; active-window cropping and privacy zones are planned.
 
 ---
 

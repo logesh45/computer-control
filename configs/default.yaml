@@ -15,7 +15,7 @@ agent:
 
   eyes:
     capture:
-      method: "camera"
+      method: "screen"
       camera_index: 0
       fps_idle: 1.0
       fps_active: 5.0
@@ -34,7 +34,7 @@ agent:
       model: "gemini-2.5-flash"
       temperature: 0.2
       max_tokens: 8192
-      project_id: "onboarding-ai-487500"
+      project_id: ""
       location: "global"
     context_window_size: 20
     confirmation_required:
@@ -50,7 +50,7 @@ agent:
     retry_count: 3
     retry_backoff_ms: 500
     coordinate_bounds: {}
-    relay_mode: "pico" # "local"   # change to "pico" to route through Pico 2W BLE relay
+    relay_mode: "local"
     pico_port: ""         # leave empty to auto-detect /dev/tty.usbmodem*
     pico_baud: 115200
     pointer_scale_x: 1.0

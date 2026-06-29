@@ -44,7 +44,7 @@ Running the agent:
 
 Current LLM config (not committed — local only):
   Provider:   Gemini via Vertex AI (Google Cloud ADC)
-  Project:    onboarding-ai-487500
+  Project:    (set in configs/default.yaml or use Keychain API key)
   Location:   global  (Gemini 3 models are only in "global", not us-central1)
   Model:      gemini-2.5-flash
   Reasoning:  gemini-3-pro-preview hit 429 quota on first test. 2.5-flash is
@@ -86,7 +86,7 @@ PHASE 1 — HDMI CAPTURE + PICO 2W BLE HID (COMPLETE)
 --------------------------------------------------------------------------------
 
 What Phase 1 adds:
-  Hardware relay for controlling a SECOND (air-gapped) machine via:
+  Hardware relay for controlling a secondary machine via:
     Mac ──HDMI splitter──► capture card (already connected as camera index 1)
     Mac ──USB────────────► Pico 2W running BLE HID firmware
     Pico 2W ──BLE────────► target machine (appears as "Apple Wireless Keyboard")
@@ -141,8 +141,7 @@ Gotchas / lessons learned:
      Pico 2W (RP2350 + CYW43439 combo) — pairing silently fails on macOS.
      BTstack C firmware is the only reliable path for Pico 2W BLE.
   8. Changing the BLE device name requires re-pairing on the target machine.
-     Remove the old device in Bluetooth Settings, then pair "Apple Wireless
-     Keyboard". Existing connections to other devices are unaffected.
+     Remove the old device in Bluetooth Settings, then pair "Apple Wireless Keyboard".
   9. The hids_device BTstack layer discovers GATT characteristic handles by
      scanning the pre-compiled ATT database (profile_data[] in hid_relay.c).
      The combined HID descriptor (hid_descriptor.h) is passed to

@@ -1,0 +1,36 @@
+agent:
+  name: "Desktop Agent"
+  version: "0.1.0"
+
+  chat:
+    mode: "web"
+    web:
+      host: "127.0.0.1"
+      port: 8420
+
+  eyes:
+    capture:
+      method: "screen"   # "screen" (local Mac) or "camera" (HDMI capture card)
+      camera_index: 0
+      fps_idle: 1.0
+      fps_active: 5.0
+      fps_user_active: 0.2
+      display: "main"
+
+  brain:
+    llm:
+      provider: "gemini"
+      model: "gemini-2.5-flash"
+      temperature: 0.2
+      max_tokens: 8192
+      project_id: ""     # Vertex AI GCP project, or leave empty for Keychain API key
+      location: "global"
+
+  hands:
+    relay_mode: "local"  # "local" (CGEvent) or "pico" (BLE HID relay)
+    pico_port: ""
+    pico_baud: 115200
+
+  telegram:
+    enabled: false
+    operator_chat_id: 0

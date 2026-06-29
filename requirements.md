@@ -22,7 +22,7 @@
     - 4.7 [Non-Functional Requirements](#47-non-functional-requirements)
     - 4.8 [Security & Privacy](#48-security--privacy)
     - 4.9 [Acceptance Criteria](#49-acceptance-criteria)
-5. [Phase 1–6 — Air-Gapped Hardware Agent](#5-phase-16--air-gapped-hardware-agent)
+5. [Phase 1–6 — Optional Hardware Extension](#5-phase-16--optional-hardware-extension)
 6. [Risk Register](#6-risk-register)
 7. [Appendix](#7-appendix)
 
@@ -39,7 +39,7 @@ This project builds an **AI agent that controls a macOS computer through chat co
 - **Brain:** Multimodal LLM (Gemini 2.5 Pro) for understanding screen context + user intent
 - **Hands:** macOS Accessibility APIs (AXUIElement) + AppleScript + CGEvent for input injection
 
-Subsequent phases (1–6) extend this to an air-gapped hardware proxy for controlling a separate corporate laptop.
+Subsequent phases (1–6) extend the agent with optional HDMI capture and a Pico BLE HID relay for controlling a **secondary machine you own** (see `md-intent.md`).
 
 ---
 
@@ -650,7 +650,7 @@ stateDiagram-v2
 
 | Concern | Mitigation |
 |:---|:---|
-| **Screen data sent to cloud** | Only cropped, relevant regions sent to Gemini API. Full screenshots stay local. User can configure a "privacy zone" mask to blackout sensitive screen areas |
+| **Screen data sent to cloud** | Full-screen capture may be sent to the configured LLM for planning. Use on trusted screens; privacy-zone masking and active-window cropping are planned |
 | **Chat history** | Chat logs stored locally in SQLite. No chat data sent to external services beyond the LLM API. User can purge via `/clear` command |
 | **API key storage** | Gemini API key stored in macOS Keychain, accessed via `security` CLI or `keyring` Python library. Never hardcoded or in plain-text config |
 | **Action logging** | All logs are local-only in SQLite. User can purge logs via CLI or menu bar |
@@ -674,9 +674,9 @@ stateDiagram-v2
 
 ---
 
-## 5. Phase 1–6 — Air-Gapped Hardware Agent
+## 5. Phase 1–6 — Optional Hardware Extension
 
-> The following phases extend the Phase 0 software agent to support **controlling a separate corporate laptop** across an air-gap using HDMI capture and Bluetooth HID injection. See `md-intent.md` for the full breakdown.
+> The following phases extend the Phase 0 software agent with optional **HDMI capture and Bluetooth HID relay** for cross-machine control research. See `md-intent.md`.
 
 | Phase | Name | Summary |
 |:---|:---|:---|
@@ -701,7 +701,7 @@ stateDiagram-v2
 | **Agent gets stuck in a loop** | Medium | Medium — wastes API calls | Implement loop detection: if same action fails 3 times, escalate to user |
 | **App-specific UI not in AX tree** | Medium | Medium — can't find elements | Fall back to OCR + coordinate-based clicking; pre-built app profiles for common apps |
 | **API rate limiting / cost overrun** | Low | Medium | Client-side rate limiting; daily cost cap with alert |
-| **Privacy concern — screen sent to API** | Medium | High | Default to cropped regions only; privacy zone masking; local VLM fallback (future) |
+| **Privacy concern — screen sent to API** | Medium | High | Document trusted-use expectations; privacy zones and cropping planned |
 
 ---
 

@@ -10,7 +10,7 @@
 
 An AI agent that controls a macOS computer through a web chat interface, screen understanding, and native automation APIs. The user types instructions in a browser; the agent watches the screen, plans multi-step actions via a multimodal LLM, and executes them using macOS native APIs — no external hardware required.
 
-Subsequent phases (1–6, defined in `md-intent.md`) extend this to an air-gapped hardware proxy that controls a separate corporate laptop over HDMI + Bluetooth HID.
+Subsequent phases (1–6, defined in `md-intent.md`) extend the agent with optional **HDMI capture + Pico BLE HID relay** for controlling a secondary machine in hardware-research setups.
 
 ---
 
@@ -342,16 +342,16 @@ computer-control/
 | Screen capture → context | < 500ms | Concurrent `asyncio.gather` for capture+OCR+AXtree |
 | CPU idle | < 3% | 1 FPS polling in IDLE state |
 | CPU active | < 25% | 5 FPS during EXECUTING |
-| Memory | < 500 MB | No raw full-screen LLM uploads; crop + compress |
+| Memory | < 500 MB | Adaptive capture frame rates; LLM receives compressed screenshots |
 | Startup time | < 3 seconds | Lazy init, no heavy startup work |
 | Kill switch response | < 100ms | Dedicated CFRunLoop thread, not asyncio |
-| API cost | < $5/day | Cost tracking, daily cap in config |
+| API cost | Configurable | `daily_api_cost_cap_usd` in config (tracking planned) |
 
 ---
 
 ## Security & Privacy
 
-- **Screen data:** Only active window crop sent to LLM (not full screen). Privacy zones configurable in `default.yaml`.
+- **Screen data:** Full-screen capture is sent to the configured LLM for planning. Use on trusted screens only; privacy-zone masking and active-window cropping are planned (`privacy_zones` in config).
 - **API keys:** Stored in macOS Keychain, never in config files or environment variables.
 - **Action log:** Local-only SQLite at `~/.agent/actions.db`. Purge via `/clear`.
 - **Kill switch:** `Cmd+Shift+Escape` — monitored on a dedicated thread independent of asyncio.
@@ -361,7 +361,7 @@ computer-control/
 
 ---
 
-## Phase 1–6 Roadmap (Air-Gapped Hardware Agent)
+## Phase 1–6 Roadmap (Optional Hardware Extension)
 
 See `md-intent.md` for full details. The Phase 0 Brain (orchestrator, LLM, action planner) and Eyes (OCR, change detection) components are **designed to be reused directly** — only the input source (HDMI capture card instead of native screen) and output target (Pico W BLE HID instead of CGEvent) change.
 
